@@ -6,6 +6,11 @@ pub enum SolverKind {
     Rk4,
     Euler,
     Rk45,
+    VelocityVerlet,
+    SymplecticEuler,
+    Leapfrog,
+    ImplicitEuler,
+    ImplicitMidpoint,
 }
 
 impl SolverKind {
@@ -14,6 +19,11 @@ impl SolverKind {
             SolverKind::Rk4 => "RK4",
             SolverKind::Euler => "Euler",
             SolverKind::Rk45 => "RK45 adaptive",
+            SolverKind::VelocityVerlet => "Velocity Verlet",
+            SolverKind::SymplecticEuler => "Symplectic Euler",
+            SolverKind::Leapfrog => "Leapfrog",
+            SolverKind::ImplicitEuler => "Implicit Euler",
+            SolverKind::ImplicitMidpoint => "Implicit midpoint",
         }
     }
 }
@@ -66,7 +76,128 @@ pub fn step<M: Model + ?Sized>(
             h
         }
         SolverKind::Rk45 => rk45_adaptive(model, t, y, params, cfg),
+        SolverKind::VelocityVerlet | SolverKind::Leapfrog => {
+            let h = cfg.clamped_dt();
+            velocity_verlet(model, t, y, params, h);
+            h
+        }
+        SolverKind::SymplecticEuler => {
+            let h = cfg.clamped_dt();
+            symplectic_euler(model, t, y, params, h);
+            h
+        }
+        SolverKind::ImplicitEuler => {
+            let h = cfg.clamped_dt();
+            implicit_step(model, t, y, params, h, false);
+            h
+        }
+        SolverKind::ImplicitMidpoint => {
+            let h = cfg.clamped_dt();
+            implicit_step(model, t, y, params, h, true);
+            h
+        }
     }
+}
+
+fn velocity_verlet<M: Model + ?Sized>(model: &M, t: f64, y: &mut [f64], p: &Params, h: f64) {
+    let Some(nq) = model.second_order() else {
+        rk4(model, t, y, p, h);
+        return;
+    };
+    let n = y.len();
+    if n != 2 * nq {
+        rk4(model, t, y, p, h);
+        return;
+    }
+    let mut dy = vec![0.0; n];
+    model.derivative(t, y, p, &mut dy);
+    for i in 0..nq {
+        y[nq + i] += 0.5 * h * dy[nq + i];
+    }
+    for i in 0..nq {
+        y[i] += h * y[nq + i];
+    }
+    model.derivative(t + h, y, p, &mut dy);
+    for i in 0..nq {
+        y[nq + i] += 0.5 * h * dy[nq + i];
+    }
+}
+
+fn symplectic_euler<M: Model + ?Sized>(model: &M, t: f64, y: &mut [f64], p: &Params, h: f64) {
+    let Some(nq) = model.second_order() else {
+        euler(model, t, y, p, h);
+        return;
+    };
+    let n = y.len();
+    if n != 2 * nq {
+        euler(model, t, y, p, h);
+        return;
+    }
+    let mut dy = vec![0.0; n];
+    model.derivative(t, y, p, &mut dy);
+    for i in 0..nq {
+        y[nq + i] += h * dy[nq + i];
+    }
+    for i in 0..nq {
+        y[i] += h * y[nq + i];
+    }
+}
+
+fn implicit_step<M: Model + ?Sized>(
+    model: &M,
+    t: f64,
+    y: &mut [f64],
+    p: &Params,
+    h: f64,
+    midpoint: bool,
+) {
+    let n = y.len();
+    let mut z = y.to_vec();
+    let mut f = vec![0.0; n];
+    let mut f2 = vec![0.0; n];
+    let mut base = vec![0.0; n];
+    let mut jac = vec![vec![0.0; n]; n];
+    let eps = 1e-7;
+    for _ in 0..12 {
+        if midpoint {
+            for i in 0..n {
+                base[i] = 0.5 * (y[i] + z[i]);
+            }
+            model.derivative(t + 0.5 * h, &base, p, &mut f);
+        } else {
+            model.derivative(t + h, &z, p, &mut f);
+        }
+        let mut residual = vec![0.0; n];
+        for i in 0..n {
+            residual[i] = z[i] - y[i] - h * f[i];
+        }
+        let err = residual.iter().fold(0.0_f64, |a, b| a.max(b.abs()));
+        if err < 1e-10 {
+            break;
+        }
+        for j in 0..n {
+            let old = z[j];
+            z[j] = old + eps;
+            if midpoint {
+                for i in 0..n {
+                    base[i] = 0.5 * (y[i] + z[i]);
+                }
+                model.derivative(t + 0.5 * h, &base, p, &mut f2);
+            } else {
+                model.derivative(t + h, &z, p, &mut f2);
+            }
+            z[j] = old;
+            let scale = if midpoint { 0.5 } else { 1.0 };
+            for i in 0..n {
+                jac[i][j] = if i == j { 1.0 } else { 0.0 } - h * scale * (f2[i] - f[i]) / eps;
+            }
+        }
+        let delta = num::solve_linear(jac.clone(), residual.iter().map(|v| -v).collect());
+        for i in 0..n {
+            z[i] += delta[i];
+        }
+    }
+    y.copy_from_slice(&z);
 }
 
 fn euler<M: Model + ?Sized>(model: &M, t: f64, y: &mut [f64], p: &Params, h: f64) {

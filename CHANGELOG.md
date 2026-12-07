@@ -10,12 +10,17 @@
 - Live typeset expression previews.
 - Preset library with complete 2D/3D scenes.
 - Benchmark with CPU and GPU pass timestamps, diagnostics and PNG export.
+- Scientific core: symplectic, leapfrog and implicit solvers; dense linear algebra,
+  symmetric eigen, FFT with workbench spectrum view, stability analysis, units
+  and convergence validation.
 - Simulation workbench with ODE/PDE models, RK4/Euler/RK45 solvers, custom ODEs,
   live 2D/3D canvas, plots, diagnostics, A/B snapshots, sweeps and CSV export.
 - Simulation workspace replaces the graph view and pauses graph rendering.
 - GPU N-body compute kernel with CPU fallback and parity test.
 - 2D incompressible flow, 1D FDTD Maxwell, 2D Schrödinger dynamics, truss FEM,
   cantilever modes and a Lorenz attractor.
+- Harmonic oscillator, free rigid body, series RLC, infinite square well and
+  potential flow past a cylinder.
 - ND graphing: `x y z w q r` spatial variables, slice controls,
   shadow projection, 4D parametric rotation/perspective and N-D visible axes.
 - Reproducible preset screenshots with `--preset`, `--domain`, `--view2d`,

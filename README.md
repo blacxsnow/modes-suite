@@ -42,25 +42,35 @@ The workbench includes:
 
 - a dropdown model library with featured experiments (marked `*`), editable
   parameters and initial conditions; switching models starts paused
-- RK4, explicit Euler and adaptive RK45 solvers
+- RK4, explicit Euler, adaptive RK45, velocity Verlet, symplectic Euler,
+  leapfrog, implicit Euler and implicit midpoint solvers
 - run, pause, single-step, reset and speed control
 - a live 2D/3D canvas with trajectories, vectors, particles, fields and labels
-- time-series plots and diagnostics (energy drift, momentum, norm, divergence, step time)
+- time-series plots, FFT spectrum view and diagnostics (energy drift, momentum,
+  norm, divergence, step time)
+- equilibrium, Jacobian and 2D stability classification
+- convergence-order and timestep validation tools
+- FFT spectrum analysis for recorded series
+- SI dimension and unit primitives
 - reproducible simulation specs (copy/export JSON) and CSV time-series export
 - A/B comparison snapshots and parameter sweeps
 - a custom six-state ODE editor using `x y z w q r`, time `t` and parameters `a…p`
 
 Model families currently included:
 
-- **Classical mechanics** — projectile, spring–mass–damper, pendulum, coupled
-  oscillators, double pendulum, three-body gravity, 512-particle GPU N-body
+- **Classical mechanics** — projectile, harmonic oscillator, spring–mass–damper,
+  pendulum, coupled oscillators, double pendulum, three-body gravity,
+  free rigid body, 512-particle GPU N-body
 - **Waves** — 1D string, 2D wave field
-- **Electromagnetism** — charges, field vectors, test-charge motion, 1D FDTD Maxwell
+- **Electromagnetism** — charges, field vectors, test-charge motion, series RLC,
+  1D FDTD Maxwell
 - **Control** — PID mass–spring and PID pendulum
 - **Thermodynamics** — 2D heat diffusion
-- **Fluid mechanics** — vortex advection and 2D incompressible Navier–Stokes
+- **Fluid mechanics** — potential flow past a cylinder, vortex advection and 2D
+  incompressible Navier–Stokes
 - **Statistical mechanics** — Lennard-Jones molecular dynamics
-- **Quantum mechanics** — 1D wave packet and 2D Schrödinger dynamics
+- **Quantum mechanics** — infinite square well, 1D wave packet and 2D
+  Schrödinger dynamics
 - **Optics** — thin-lens ray diagram
 - **Relativity** — Minkowski light cone and boosted observer
 - **Solid mechanics** — Euler–Bernoulli cantilever, 2D truss FEM, cantilever modes

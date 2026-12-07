@@ -213,6 +213,17 @@ pub trait Model: Send + Sync {
 
     fn derivative(&self, t: f64, y: &[f64], params: &Params, dy: &mut [f64]);
 
+    /// If the state is `[positions..., velocities...]`, return the number of
+    /// positions. Symplectic solvers use this split.
+    fn second_order(&self) -> Option<usize> {
+        None
+    }
+
+    /// Suggested solver for this model. Users can always override it.
+    fn preferred_solver(&self) -> crate::solver::SolverKind {
+        crate::solver::SolverKind::Rk4
+    }
+
     /// Advance one step. Models that need operator splitting or semi-Lagrangian
     /// updates can override this; the default is the configured ODE solver.
     fn step(

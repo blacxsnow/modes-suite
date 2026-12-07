@@ -6,7 +6,8 @@ the native workbench. It does not depend on wgpu, egui or the graph renderer.
 ## Layers
 
 ```text
-sim       state, models, solvers, recording, diagnostics, reproducible specs
+sim       state, models, solvers, recording, diagnostics, units, validation
+num       dense/sparse linear algebra, symmetric eigen, FFT, root finding
 sim-gpu   optional GPU compute kernels (large N-body)
 app       workbench UI, controls, canvas and plots
 gpu       graph renderer
@@ -46,6 +47,8 @@ Switching models always starts the new model paused.
 - time-series plot selection
 - diagnostics: time, steps, step cost, energy drift, momentum and model-specific
   observables
+- equilibrium/Jacobian/eigenvalue stability analysis for 2D systems
+- timestep convergence studies and observed-order estimation
 - A/B comparison snapshots
 - parameter sweeps
 - CSV export
@@ -61,12 +64,12 @@ Switching models always starts the new model paused.
 | Classical mechanics | Projectile, mass–spring–damper, simple pendulum, coupled oscillators, double pendulum, three-body gravity, 512-particle GPU N-body |
 | Celestial mechanics | Three-body figure-eight orbit |
 | Waves | 1D string, 2D wave equation |
-| Electromagnetism | Dipole field with a moving test charge, 1D FDTD Maxwell |
+| Electromagnetism | Dipole field with a moving test charge, series RLC, 1D FDTD Maxwell |
 | Control systems | PID mass–spring, PID pendulum |
 | Thermodynamics | 2D heat equation |
-| Fluid mechanics | Vortex dye advection, 2D incompressible Navier–Stokes |
+| Fluid mechanics | Potential flow past a cylinder, vortex dye advection, 2D incompressible Navier–Stokes |
 | Statistical mechanics | 2D Lennard-Jones molecular dynamics |
-| Quantum mechanics | 1D wave packet, 2D Schrödinger dynamics |
+| Quantum mechanics | Infinite square well, 1D wave packet, 2D Schrödinger dynamics |
 | Optics | Thin-lens ray diagram |
 | Relativity | Minkowski light cone and boosted observer |
 | Solid mechanics | Euler–Bernoulli cantilever, 2D truss FEM, cantilever modes |

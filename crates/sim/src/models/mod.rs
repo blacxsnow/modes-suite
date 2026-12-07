@@ -1,13 +1,17 @@
 pub mod chaos;
+pub mod circuits;
 pub mod control;
 pub mod custom;
 pub mod electromagnetism;
 pub mod fields;
 pub mod fluids;
+pub mod flow;
 pub mod maxwell;
 pub mod nbody_gpu;
 pub mod mechanics;
 pub mod optics;
+pub mod quantum_static;
+pub mod rigid;
 pub mod relativity;
 pub mod solids;
 pub mod statmech;
@@ -17,6 +21,8 @@ use crate::model::Model;
 pub fn all_models() -> Vec<Box<dyn Model>> {
     vec![
         Box::new(mechanics::Projectile),
+        Box::new(mechanics::Harmonic),
+        Box::new(rigid::RigidBody),
         Box::new(mechanics::Spring),
         Box::new(mechanics::Pendulum),
         Box::new(mechanics::CoupledOscillators),
@@ -29,6 +35,9 @@ pub fn all_models() -> Vec<Box<dyn Model>> {
         Box::new(fields::Vortex2D),
         Box::new(fields::Quantum1D),
         Box::new(fields::Quantum2D),
+        Box::new(quantum_static::QuantumWell),
+        Box::new(circuits::Rlc),
+        Box::new(flow::PotentialFlow),
         Box::new(fluids::Fluid2D),
         Box::new(maxwell::Maxwell1D),
         Box::new(electromagnetism::Charges2D),

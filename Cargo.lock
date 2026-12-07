@@ -1432,6 +1432,7 @@ dependencies = [
  "gpu",
  "log",
  "math",
+ "num",
  "png 0.17.16",
  "pollster",
  "rust-latex-parser",
@@ -1536,6 +1537,10 @@ checksum = "df9761775871bdef83bee530e60050f7e54b1105350d6884eb0fb4f46c2f9405"
 dependencies = [
  "memchr",
 ]
+
+[[package]]
+name = "num"
+version = "1.0.0"
 
 [[package]]
 name = "num-traits"
@@ -2428,6 +2433,7 @@ name = "sim"
 version = "1.0.0"
 dependencies = [
  "math",
+ "num",
  "serde",
 ]
 

@@ -7,4 +7,5 @@ license.workspace = true
 
 [dependencies]
 math = { path = "../math" }
+num = { path = "../num" }
 serde = { version = "1", features = ["derive"] }

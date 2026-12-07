@@ -1,4 +1,5 @@
 use crate::model::{Frame, Model, ModelInfo, Observables, ParamDef, Params};
+use crate::solver::SolverKind;
 
 const G: f64 = 9.806_65;
 
@@ -511,5 +512,125 @@ mod tests {
         let (y, t) = integrate(&model, &p, 5.0, 0.0005);
         let e1 = model.observables(t, &y, &p).energy.unwrap();
         assert!((e1 - e0).abs() < 0.02, "energy drift {}", (e1 - e0).abs());
+    }
+}
+
+/// One-dimensional harmonic oscillator with a split [position, velocity] state.
+/// This is also the reference model for symplectic integrators.
+pub struct Harmonic;
+
+const HARMONIC_PARAMS: &[ParamDef] = &[
+    ParamDef::new("k", "spring k", 4.0, 0.1, 50.0, 0.1, "N/m"),
+    ParamDef::new("mass", "mass", 1.0, 0.1, 10.0, 0.1, "kg"),
+    ParamDef::new("damping", "damping", 0.0, 0.0, 2.0, 0.01, "N·s/m"),
+];
+
+impl Model for Harmonic {
+    fn info(&self) -> ModelInfo {
+        ModelInfo {
+            id: "mechanics.harmonic",
+            name: "Harmonic oscillator",
+            category: "Classical mechanics",
+            description: "Split-state harmonic oscillator; reference case for symplectic solvers.",
+            state_names: &["x", "v"],
+            params: HARMONIC_PARAMS,
+        }
+    }
+
+    fn initial(&self, _p: &Params) -> Vec<f64> {
+        vec![1.0, 0.0]
+    }
+
+    fn derivative(&self, _t: f64, y: &[f64], p: &Params, dy: &mut [f64]) {
+        let k = p.get_or("k", 4.0);
+        let m = p.get_or("mass", 1.0).max(1e-6);
+        let c = p.get_or("damping", 0.0);
+        dy[0] = y[1];
+        dy[1] = (-k * y[0] - c * y[1]) / m;
+    }
+
+    fn second_order(&self) -> Option<usize> {
+        Some(1)
+    }
+
+    fn preferred_solver(&self) -> SolverKind {
+        SolverKind::VelocityVerlet
+    }
+
+    fn observables(&self, _t: f64, y: &[f64], p: &Params) -> Observables {
+        let k = p.get_or("k", 4.0);
+        let m = p.get_or("mass", 1.0);
+        Observables::with_energy(0.5 * m * y[1] * y[1] + 0.5 * k * y[0] * y[0])
+    }
+
+    fn render(&self, _t: f64, y: &[f64], _p: &Params) -> Frame {
+        let mut f = Frame::default();
+        f.line([-2.0, 0.0, 0.0], [0.0, 0.0, 0.0], [150, 150, 155], 1.0);
+        f.line([0.0, 0.0, 0.0], [y[0], 0.0, 0.0], [199, 68, 64], 2.0);
+        f.circle([y[0], 0.0, 0.0], 0.15, [45, 112, 179], true);
+        f.bounds = Some(([-2.2, -0.5, -1.0], [2.2, 0.5, 1.0]));
+        f
+    }
+}
+
+#[cfg(test)]
+mod symplectic_tests {
+    use super::*;
+    use crate::solver::{step, SolverConfig, SolverKind};
+
+    #[test]
+    fn velocity_verlet_bounds_energy() {
+        let model = Harmonic;
+        let p = Params::new();
+        let mut y = model.initial(&p);
+        let e0 = model.observables(0.0, &y, &p).energy.unwrap();
+        let cfg = SolverConfig {
+            kind: SolverKind::VelocityVerlet,
+            dt: 0.01,
+            ..Default::default()
+        };
+        let mut t = 0.0;
+        for _ in 0..20_000 {
+            t += step(&model, t, &mut y, &p, &cfg);
+        }
+        let e1 = model.observables(t, &y, &p).energy.unwrap();
+        assert!((e1 - e0).abs() < 1e-3, "energy drift {}", (e1 - e0).abs());
+    }
+
+    #[test]
+    fn implicit_euler_is_stable_on_stiff_decay() {
+        struct Stiff;
+        impl Model for Stiff {
+            fn info(&self) -> ModelInfo {
+                ModelInfo {
+                    id: "test.stiff",
+                    name: "stiff",
+                    category: "test",
+                    description: "",
+                    state_names: &["y"],
+                    params: &[],
+                }
+            }
+            fn initial(&self, _p: &Params) -> Vec<f64> {
+                vec![1.0]
+            }
+            fn derivative(&self, _t: f64, y: &[f64], _p: &Params, dy: &mut [f64]) {
+                dy[0] = -1000.0 * y[0];
+            }
+        }
+        let model = Stiff;
+        let p = Params::new();
+        let mut y = model.initial(&p);
+        let cfg = SolverConfig {
+            kind: SolverKind::ImplicitEuler,
+            dt: 0.1,
+            ..Default::default()
+        };
+        let mut t = 0.0;
+        for _ in 0..100 {
+            t += step(&model, t, &mut y, &p, &cfg);
+        }
+        assert!(y[0].abs() < 1.0, "stiff value {}", y[0]);
+        assert!(y[0].is_finite());
     }
 }

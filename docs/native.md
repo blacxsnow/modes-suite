@@ -11,6 +11,7 @@ crates; `crates/app` owns the window, UI and input.
 | `math` | LaTeX normaliser, Pratt parser, AST, SSA-style `Program`, f64 CPU evaluator, 2D/parametric/inequality compilation |
 | `shader` | WGSL generation: heightfield compute, scene raymarch, blit |
 | `gpu` | wgpu device/queue/surface, pipelines, buffers, bind groups, camera, interaction, mesh/vector geometry, capture |
+| `num` | dense linear algebra, symmetric eigen, radix-2 FFT, root finding |
 | `sim` | backend-independent simulation state, models, solvers, recording, diagnostics and specs |
 | `sim-gpu` | optional GPU compute kernels for large particle systems |
 | `app` | Native winit + egui front-end, persistence, benchmark, PNG export |

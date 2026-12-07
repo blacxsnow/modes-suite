@@ -20,6 +20,7 @@ math = { path = "../math" }
 shader = { path = "../shader" }
 gpu = { path = "../gpu" }
 sim = { path = "../sim" }
+num = { path = "../num" }
 sim-gpu = { path = "../sim-gpu" }
 wgpu = { version = "30", default-features = false, features = ["vulkan", "wgsl"] }
 winit = "0.30.13"

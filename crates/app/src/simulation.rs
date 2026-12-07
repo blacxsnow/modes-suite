@@ -44,6 +44,8 @@ pub struct Simulation {
     pub sweep_steps: u32,
     pub sweep_duration: f64,
     pub sweep_results: Vec<(f64, f64)>,
+    pub stability: Option<String>,
+    pub show_fft: bool,
 }
 
 impl Default for Simulation {
@@ -89,6 +91,8 @@ impl Default for Simulation {
             sweep_steps: 10,
             sweep_duration: 2.0,
             sweep_results: Vec::new(),
+            stability: None,
+            show_fft: false,
         }
     }
 }
@@ -127,6 +131,7 @@ impl Simulation {
         if id == "custom.ode" {
             self.model = Box::new(self.custom.clone());
             self.spec = SimulationSpec::new(self.model.as_ref(), self.spec.seed);
+            self.spec.solver.kind = self.model.preferred_solver();
             self.spec.solver.dt = suggested_dt(id);
             self.record_stride = 1;
             self.reset();
@@ -138,6 +143,7 @@ impl Simulation {
         };
         self.model = model;
         self.spec = SimulationSpec::new(self.model.as_ref(), self.spec.seed);
+        self.spec.solver.kind = self.model.preferred_solver();
         self.spec.solver.dt = suggested_dt(self.info().id);
         self.record_stride = suggested_record_stride(self.info().id);
         self.reset();
@@ -638,7 +644,16 @@ fn controls(ui: &mut egui::Ui, sim: &mut Simulation) {
         egui::ComboBox::from_id_salt("sim_solver")
             .selected_text(kind.label())
             .show_ui(ui, |ui| {
-                for k in [SolverKind::Rk4, SolverKind::Euler, SolverKind::Rk45] {
+                for k in [
+                    SolverKind::Rk4,
+                    SolverKind::Euler,
+                    SolverKind::Rk45,
+                    SolverKind::VelocityVerlet,
+                    SolverKind::SymplecticEuler,
+                    SolverKind::Leapfrog,
+                    SolverKind::ImplicitEuler,
+                    SolverKind::ImplicitMidpoint,
+                ] {
                     ui.selectable_value(&mut kind, k, k.label());
                 }
             });
@@ -703,6 +718,38 @@ fn controls(ui: &mut egui::Ui, sim: &mut Simulation) {
         }
         if let Some(p) = obs.momentum {
             ui.monospace(format!("p = ({:.4}, {:.4}, {:.4})", p[0], p[1], p[2]));
+        }
+        if ui.button("Analyze current state").clicked() {
+            let model = sim.model.as_ref();
+            let p = &sim.spec.params;
+            let jac = sim::analysis::jacobian(model, sim.time, &sim.state, p);
+            let mut text = String::new();
+            if sim.state.len() == 2 {
+                let eig = sim::analysis::eigen_2x2(
+                    jac[0][0], jac[0][1], jac[1][0], jac[1][1],
+                );
+                text.push_str(&format!(
+                    "type: {}\nλ1 = {:.4}{:+.4}i\nλ2 = {:.4}{:+.4}i",
+                    sim::analysis::classify_2d(eig),
+                    eig[0].0,
+                    eig[0].1,
+                    eig[1].0,
+                    eig[1].1
+                ));
+                if let Some(eq) =
+                    sim::analysis::equilibrium(model, sim.time, &sim.state, p, 1e-9, 30)
+                {
+                    text.push_str(&format!("\nequilibrium = ({:.6}, {:.6})", eq[0], eq[1]));
+                }
+            } else {
+                text.push_str(&format!("state dimension {}\nJacobian computed", sim.state.len()));
+            }
+            sim.stability = Some(text);
+        }
+        if let Some(text) = &sim.stability {
+            for line in text.lines() {
+                ui.monospace(line);
+            }
         }
         for (key, value) in &obs.values {
             ui.monospace(format!("{key} = {value:.6}"));
@@ -987,6 +1034,7 @@ fn plots(ui: &mut egui::Ui, sim: &mut Simulation) {
                 }
             });
         ui.weak(format!("{} samples", sim.recorder.len()));
+        ui.checkbox(&mut sim.show_fft, "FFT");
     });
     let height = 180.0;
     let (rect, _) = ui.allocate_exact_size(
@@ -1018,6 +1066,10 @@ fn plots(ui: &mut egui::Ui, sim: &mut Simulation) {
     };
     let times = sim.recorder.times();
     if series.len() < 2 || times.len() < 2 {
+        return;
+    }
+    if sim.show_fft {
+        draw_fft(&painter, rect, series, &sim.plot_key);
         return;
     }
     let mut ymin = f64::INFINITY;
@@ -1138,6 +1190,62 @@ fn palette(palette: Palette, t: f32) -> Color32 {
             }
         }
     }
+}
+
+fn draw_fft(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    series: &std::collections::VecDeque<f64>,
+    label: &str,
+) {
+    let mut values: Vec<f64> = series.iter().copied().filter(|v| v.is_finite()).collect();
+    if values.len() < 8 {
+        return;
+    }
+    let n = values.len().next_power_of_two().min(4096);
+    values.resize(n, 0.0);
+    let mean = values.iter().sum::<f64>() / n as f64;
+    let mut data: Vec<num::Complex> = values
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            let w = if i == 0 {
+                1.0
+            } else {
+                0.5 * (1.0 - (std::f64::consts::TAU * i as f64 / n as f64).cos())
+            };
+            num::Complex::new((v - mean) * w, 0.0)
+        })
+        .collect();
+    num::fft(&mut data);
+    let half = n / 2;
+    let mut mags = Vec::with_capacity(half);
+    let mut peak = 1e-12_f64;
+    for c in data.iter().take(half) {
+        let m = c.abs2().sqrt();
+        peak = peak.max(m);
+        mags.push(m);
+    }
+    let mut prev: Option<Pos2> = None;
+    for (i, m) in mags.iter().enumerate() {
+        let x = rect.left() + i as f32 / (half.max(2) - 1) as f32 * rect.width();
+        let y = rect.bottom() - (m / peak) as f32 * rect.height();
+        let p = Pos2::new(x, y);
+        if let Some(prev) = prev {
+            painter.line_segment(
+                [prev, p],
+                Stroke::new(1.2, Color32::from_rgb(70, 120, 175)),
+            );
+        }
+        prev = Some(p);
+    }
+    painter.text(
+        rect.left_top() + egui::vec2(6.0, 4.0),
+        egui::Align2::LEFT_TOP,
+        format!("FFT {label}  n={n}"),
+        FontId::proportional(12.0),
+        Color32::from_gray(90),
+    );
 }
 
 fn color([r, g, b]: [u8; 3]) -> Color32 {
