@@ -52,7 +52,8 @@ The workbench includes:
 - convergence-order and timestep validation tools
 - FFT spectrum analysis for recorded series
 - SI dimension and unit primitives
-- reproducible simulation specs, saved experiment files and CSV time-series export
+- reproducible simulation specs, saved experiment files, JSON experiment reports
+  and CSV time-series export
 - A/B comparison snapshots, 1D parameter sweeps, 2D parameter maps, optimization
   and Monte Carlo uncertainty propagation
 - a custom arbitrary-dimensional ODE editor with named states, time `t` and parameters `a…p`
@@ -75,8 +76,9 @@ Model families currently included:
   Schrödinger dynamics
 - **Plasma physics** — cold electron plasma oscillation
 - **Nuclear physics** — two-stage radioactive decay chain
-- **Optics** — thin-lens ray diagram and double-slit diffraction
+- **Optics** — thin-lens ray diagram, double-slit diffraction and Gaussian beam
 - **Relativity** — Minkowski light cone, boosted observer, relativistic particle
+  and Schwarzschild geodesic orbits
 - **Solid mechanics** — Euler–Bernoulli cantilever, 2D truss FEM, cantilever modes
 - **Mathematical modelling** — Lorenz attractor, arbitrary-dimensional named-state
   ODE systems, six-state quick editor

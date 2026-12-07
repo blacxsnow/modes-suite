@@ -23,6 +23,7 @@ Modes is the native Rust + wgpu desktop app in `crates/app`.
 | FFT / spectrum | ✓ radix-2 FFT and workbench spectrum plot |
 | Numerical validation | ✓ timestep convergence and observed-order tools |
 | Units | ✓ SI dimension and unit primitives |
+| Experiment reports | ✓ JSON reports with model, solver and observables |
 | CSV export | ✓ recorded time series |
 | 3D simulation canvas | ✓ projected 3D view |
 | Simulation workspace | ✓ replaces graph view; graph rendering paused |

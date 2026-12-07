@@ -370,6 +370,54 @@ impl Simulation {
         self.status = "Loaded comparison A".into();
     }
 
+    pub fn export_report(&mut self) {
+        let base = std::env::var_os("XDG_DATA_HOME")
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share"))
+            })
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
+        let dir = base.join("modes-native").join("reports");
+        if let Err(err) = std::fs::create_dir_all(&dir) {
+            self.status = format!("Cannot create {}: {err}", dir.display());
+            return;
+        }
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let path = dir.join(format!("{}-{stamp}.json", self.info().id.replace('.', "-")));
+        let info = self.info();
+        let obs = self.observables();
+        let report = serde_json::json!({
+            "app": "modes-native 1.0.0",
+            "model": {
+                "id": info.id,
+                "name": info.name,
+                "category": info.category,
+                "description": info.description,
+            },
+            "spec": self.spec,
+            "state": self.state,
+            "time": self.time,
+            "steps": self.steps,
+            "solver": self.spec.solver,
+            "observables": {
+                "energy": obs.energy,
+                "momentum": obs.momentum,
+                "values": obs.values,
+            },
+            "recorder_samples": self.recorder.len(),
+        });
+        match serde_json::to_string_pretty(&report) {
+            Ok(json) => match std::fs::write(&path, json) {
+                Ok(()) => self.status = format!("Saved report {}", path.display()),
+                Err(err) => self.status = format!("Report failed: {err}"),
+            },
+            Err(err) => self.status = format!("Report serialization failed: {err}"),
+        }
+    }
+
     pub fn export_spec(&mut self) {
         let base = std::env::var_os("XDG_DATA_HOME")
             .map(std::path::PathBuf::from)
@@ -1269,6 +1317,9 @@ fn controls(ui: &mut egui::Ui, sim: &mut Simulation) {
 
     if ui.button("Save experiment").clicked() {
         sim.export_spec();
+    }
+    if ui.button("Save report").clicked() {
+        sim.export_report();
     }
     ui.collapsing("Optimization", |ui| {
         let defs = current.params;

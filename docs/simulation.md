@@ -52,7 +52,7 @@ Switching models always starts the new model paused.
 - A/B comparison snapshots
 - 1D parameter sweeps, 2D parameter maps, optimization and Monte Carlo
   uncertainty propagation
-- saved experiment specs
+- saved experiment specs and JSON reports
 - CSV export
 - 2D or 3D projected canvas
 - custom arbitrary-dimensional named-state ODE editor
@@ -72,8 +72,8 @@ Switching models always starts the new model paused.
 | Fluid mechanics | Potential flow past a cylinder, vortex dye advection, 2D incompressible Navier–Stokes |
 | Statistical mechanics | 2D Lennard-Jones molecular dynamics, 2D Ising Monte Carlo |
 | Quantum mechanics | Infinite square well, 1D wave packet, 2D Schrödinger dynamics |
-| Optics | Thin-lens ray diagram, double-slit diffraction |
-| Relativity | Minkowski light cone, boosted observer, relativistic particle |
+| Optics | Thin-lens ray diagram, double-slit diffraction, Gaussian beam |
+| Relativity | Minkowski light cone, boosted observer, relativistic particle, Schwarzschild geodesic |
 | Plasma physics | Cold electron plasma oscillation |
 | Nuclear physics | Two-stage radioactive decay chain |
 | Solid mechanics | Euler–Bernoulli cantilever, 2D truss FEM, cantilever modes |

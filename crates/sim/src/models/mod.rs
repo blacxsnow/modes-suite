@@ -1,4 +1,5 @@
 pub mod acoustics;
+pub mod beams;
 pub mod chaos;
 pub mod contact;
 pub mod circuits;
@@ -10,6 +11,7 @@ pub mod fluids;
 pub mod flow;
 pub mod hamiltonian;
 pub mod frames;
+pub mod geodesic;
 pub mod maxwell;
 pub mod nuclear;
 pub mod nbody_gpu;
@@ -38,6 +40,8 @@ pub fn all_models() -> Vec<Box<dyn Model>> {
         Box::new(contact::BouncingBall),
         Box::new(frames::Foucault),
         Box::new(relativity_dyn::RelativisticParticle),
+        Box::new(geodesic::SchwarzschildOrbit),
+        Box::new(beams::GaussianBeam),
         Box::new(rigid::RigidBody),
         Box::new(mechanics::Spring),
         Box::new(mechanics::Pendulum),
