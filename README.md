@@ -52,15 +52,15 @@ The workbench includes:
 - convergence-order and timestep validation tools
 - FFT spectrum analysis for recorded series
 - SI dimension and unit primitives
-- reproducible simulation specs (copy/export JSON) and CSV time-series export
-- A/B comparison snapshots and parameter sweeps
+- reproducible simulation specs, saved experiment files and CSV time-series export
+- A/B comparison snapshots, 1D parameter sweeps and 2D parameter maps
 - a custom six-state ODE editor using `x y z w q r`, time `t` and parameters `a…p`
 
 Model families currently included:
 
 - **Classical mechanics** — projectile, harmonic oscillator, spring–mass–damper,
-  pendulum, coupled oscillators, double pendulum, three-body gravity,
-  free rigid body, 512-particle GPU N-body
+  pendulum, coupled oscillators, double pendulum, Foucault pendulum, bouncing
+  ball, free rigid body, three-body gravity, 512-particle GPU N-body
 - **Waves** — 1D string, 2D wave field
 - **Electromagnetism** — charges, field vectors, test-charge motion, series RLC,
   1D FDTD Maxwell
@@ -72,7 +72,7 @@ Model families currently included:
 - **Quantum mechanics** — infinite square well, 1D wave packet and 2D
   Schrödinger dynamics
 - **Optics** — thin-lens ray diagram and double-slit diffraction
-- **Relativity** — Minkowski light cone and boosted observer
+- **Relativity** — Minkowski light cone, boosted observer, relativistic particle
 - **Solid mechanics** — Euler–Bernoulli cantilever, 2D truss FEM, cantilever modes
 - **Mathematical modelling** — Lorenz attractor and custom ODE systems
 

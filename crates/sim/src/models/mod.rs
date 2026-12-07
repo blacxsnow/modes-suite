@@ -1,4 +1,5 @@
 pub mod chaos;
+pub mod contact;
 pub mod circuits;
 pub mod control;
 pub mod custom;
@@ -6,6 +7,7 @@ pub mod electromagnetism;
 pub mod fields;
 pub mod fluids;
 pub mod flow;
+pub mod frames;
 pub mod maxwell;
 pub mod nbody_gpu;
 pub mod ising;
@@ -14,6 +16,7 @@ pub mod optics;
 pub mod quantum_static;
 pub mod rigid;
 pub mod relativity;
+pub mod relativity_dyn;
 pub mod solids;
 pub mod statmech;
 
@@ -23,6 +26,9 @@ pub fn all_models() -> Vec<Box<dyn Model>> {
     vec![
         Box::new(mechanics::Projectile),
         Box::new(mechanics::Harmonic),
+        Box::new(contact::BouncingBall),
+        Box::new(frames::Foucault),
+        Box::new(relativity_dyn::RelativisticParticle),
         Box::new(rigid::RigidBody),
         Box::new(mechanics::Spring),
         Box::new(mechanics::Pendulum),

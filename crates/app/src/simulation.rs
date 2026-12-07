@@ -46,6 +46,25 @@ pub struct Simulation {
     pub sweep_results: Vec<(f64, f64)>,
     pub stability: Option<String>,
     pub show_fft: bool,
+    pub sweep2_x: String,
+    pub sweep2_y: String,
+    pub sweep2_x_min: f64,
+    pub sweep2_x_max: f64,
+    pub sweep2_y_min: f64,
+    pub sweep2_y_max: f64,
+    pub sweep2_n: u32,
+    pub sweep2_duration: f64,
+    pub sweep2_metric: String,
+    pub sweep2_map: Option<SweepMap>,
+}
+
+pub struct SweepMap {
+    pub x_param: String,
+    pub y_param: String,
+    pub xs: Vec<f64>,
+    pub ys: Vec<f64>,
+    pub values: Vec<f64>,
+    pub metric: String,
 }
 
 impl Default for Simulation {
@@ -93,6 +112,16 @@ impl Default for Simulation {
             sweep_results: Vec::new(),
             stability: None,
             show_fft: false,
+            sweep2_x: String::new(),
+            sweep2_y: String::new(),
+            sweep2_x_min: 0.0,
+            sweep2_x_max: 1.0,
+            sweep2_y_min: 0.0,
+            sweep2_y_max: 1.0,
+            sweep2_n: 12,
+            sweep2_duration: 1.0,
+            sweep2_metric: String::new(),
+            sweep2_map: None,
         }
     }
 }
@@ -303,6 +332,32 @@ impl Simulation {
         self.status = "Loaded comparison A".into();
     }
 
+    pub fn export_spec(&mut self) {
+        let base = std::env::var_os("XDG_DATA_HOME")
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share"))
+            })
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
+        let dir = base.join("modes-native").join("experiments");
+        if let Err(err) = std::fs::create_dir_all(&dir) {
+            self.status = format!("Cannot create {}: {err}", dir.display());
+            return;
+        }
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let path = dir.join(format!("{}-{stamp}.json", self.info().id.replace('.', "-")));
+        match serde_json::to_string_pretty(&self.spec) {
+            Ok(json) => match std::fs::write(&path, json) {
+                Ok(()) => self.status = format!("Saved {}", path.display()),
+                Err(err) => self.status = format!("Experiment save failed: {err}"),
+            },
+            Err(err) => self.status = format!("Experiment serialization failed: {err}"),
+        }
+    }
+
     pub fn export_csv(&mut self) {
         let base = std::env::var_os("XDG_DATA_HOME")
             .map(std::path::PathBuf::from)
@@ -351,6 +406,70 @@ impl Simulation {
                 self.csv_status_at = Some(std::time::Instant::now());
             }
         }
+    }
+
+    pub fn run_sweep2(&mut self) {
+        if self.sweep2_x.is_empty() || self.sweep2_y.is_empty() {
+            return;
+        }
+        let n = self.sweep2_n.clamp(2, 40) as usize;
+        let xs: Vec<f64> = (0..n)
+            .map(|i| self.sweep2_x_min + (self.sweep2_x_max - self.sweep2_x_min) * i as f64 / (n - 1) as f64)
+            .collect();
+        let ys: Vec<f64> = (0..n)
+            .map(|i| self.sweep2_y_min + (self.sweep2_y_max - self.sweep2_y_min) * i as f64 / (n - 1) as f64)
+            .collect();
+        let base = self.spec.params.clone();
+        let solver = self.spec.solver;
+        let duration = self.sweep2_duration.clamp(0.001, 30.0);
+        let metric = if self.sweep2_metric.is_empty() {
+            "energy".to_string()
+        } else {
+            self.sweep2_metric.clone()
+        };
+        let mut values = Vec::with_capacity(n * n);
+        for y in &ys {
+            for x in &xs {
+                let mut p = base.clone();
+                p.set(&self.sweep2_x, *x);
+                p.set(&self.sweep2_y, *y);
+                let model = self.make_model();
+                let mut state = model.initial(&p);
+                let mut time = 0.0;
+                let mut steps = 0u32;
+                while time < duration && steps < 200_000 {
+                    let h = model.step(time, &mut state, &p, &solver);
+                    if !h.is_finite() || h <= 0.0 {
+                        break;
+                    }
+                    time += h;
+                    steps += 1;
+                }
+                let mut obs = model.observables(time, &state, &p);
+                let names = model.info().state_names;
+                for (i, value) in state.iter().enumerate() {
+                    let name = names.get(i).copied().unwrap_or("state");
+                    if !obs.values.contains_key(name) {
+                        obs.set(name, *value);
+                    }
+                }
+                let v = if metric == "energy" {
+                    obs.energy.unwrap_or(f64::NAN)
+                } else {
+                    obs.values.get(&metric).copied().unwrap_or(f64::NAN)
+                };
+                values.push(v);
+            }
+        }
+        self.sweep2_map = Some(SweepMap {
+            x_param: self.sweep2_x.clone(),
+            y_param: self.sweep2_y.clone(),
+            xs,
+            ys,
+            values,
+            metric,
+        });
+        self.status = format!("2D sweep complete ({n}×{n})");
     }
 
     fn make_model(&self) -> Box<dyn Model> {
@@ -842,6 +961,98 @@ fn controls(ui: &mut egui::Ui, sim: &mut Simulation) {
         }
     });
 
+    ui.separator();
+    ui.collapsing("2D parameter map", |ui| {
+        let defs = current.params;
+        if sim.sweep2_x.is_empty() {
+            if let Some(def) = defs.first() {
+                sim.sweep2_x = def.key.to_string();
+                sim.sweep2_x_min = def.min;
+                sim.sweep2_x_max = def.max;
+            }
+        }
+        if sim.sweep2_y.is_empty() {
+            if let Some(def) = defs.get(1).or_else(|| defs.first()) {
+                sim.sweep2_y = def.key.to_string();
+                sim.sweep2_y_min = def.min;
+                sim.sweep2_y_max = def.max;
+            }
+        }
+        ui.horizontal(|ui| {
+            ui.label("x");
+            egui::ComboBox::from_id_salt("sweep2_x")
+                .selected_text(if sim.sweep2_x.is_empty() {
+                    "—".to_string()
+                } else {
+                    sim.sweep2_x.clone()
+                })
+                .show_ui(ui, |ui| {
+                    for def in defs {
+                        if ui
+                            .selectable_value(&mut sim.sweep2_x, def.key.to_string(), def.label)
+                            .clicked()
+                        {
+                            sim.sweep2_x_min = def.min;
+                            sim.sweep2_x_max = def.max;
+                        }
+                    }
+                });
+            ui.label("y");
+            egui::ComboBox::from_id_salt("sweep2_y")
+                .selected_text(if sim.sweep2_y.is_empty() {
+                    "—".to_string()
+                } else {
+                    sim.sweep2_y.clone()
+                })
+                .show_ui(ui, |ui| {
+                    for def in defs {
+                        if ui
+                            .selectable_value(&mut sim.sweep2_y, def.key.to_string(), def.label)
+                            .clicked()
+                        {
+                            sim.sweep2_y_min = def.min;
+                            sim.sweep2_y_max = def.max;
+                        }
+                    }
+                });
+        });
+        ui.horizontal(|ui| {
+            ui.add(egui::DragValue::new(&mut sim.sweep2_x_min).speed(0.01).prefix("xmin "));
+            ui.add(egui::DragValue::new(&mut sim.sweep2_x_max).speed(0.01).prefix("xmax "));
+        });
+        ui.horizontal(|ui| {
+            ui.add(egui::DragValue::new(&mut sim.sweep2_y_min).speed(0.01).prefix("ymin "));
+            ui.add(egui::DragValue::new(&mut sim.sweep2_y_max).speed(0.01).prefix("ymax "));
+        });
+        ui.horizontal(|ui| {
+            ui.add(egui::DragValue::new(&mut sim.sweep2_n).range(2..=40).prefix("n "));
+            ui.add(egui::DragValue::new(&mut sim.sweep2_duration).speed(0.05).range(0.001..=30.0).prefix("duration "));
+        });
+        let mut keys: Vec<String> = sim.recorder.series_keys().cloned().collect();
+        if keys.is_empty() {
+            keys.push("energy".into());
+        }
+        if sim.sweep2_metric.is_empty() {
+            sim.sweep2_metric = keys[0].clone();
+        }
+        ui.horizontal(|ui| {
+            ui.label("metric");
+            egui::ComboBox::from_id_salt("sweep2_metric")
+                .selected_text(sim.sweep2_metric.clone())
+                .show_ui(ui, |ui| {
+                    for key in &keys {
+                        ui.selectable_value(&mut sim.sweep2_metric, key.clone(), key);
+                    }
+                });
+        });
+        if ui.button("Run 2D map").clicked() {
+            sim.run_sweep2();
+        }
+    });
+
+    if ui.button("Save experiment").clicked() {
+        sim.export_spec();
+    }
     if ui.button("Copy simulation spec").clicked() {
         if let Ok(json) = serde_json::to_string_pretty(&sim.spec) {
             ui.ctx().copy_text(json);
@@ -1122,6 +1333,63 @@ fn plots(ui: &mut egui::Ui, sim: &mut Simulation) {
         FontId::proportional(12.0),
         Color32::from_gray(90),
     );
+    if let Some(map) = &sim.sweep2_map {
+        ui.add_space(6.0);
+        draw_sweep_map(ui, map);
+    }
+}
+
+fn draw_sweep_map(ui: &mut egui::Ui, map: &SweepMap) {
+    let n = map.xs.len().max(map.ys.len());
+    if n < 2 || map.values.len() < map.xs.len() * map.ys.len() {
+        return;
+    }
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 220.0), egui::Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 0.0, Color32::from_rgb(250, 251, 252));
+    let mut min = f64::INFINITY;
+    let mut max = f64::NEG_INFINITY;
+    for v in &map.values {
+        if v.is_finite() {
+            min = min.min(*v);
+            max = max.max(*v);
+        }
+    }
+    if !min.is_finite() {
+        return;
+    }
+    let span = (max - min).max(1e-12);
+    let nx = map.xs.len();
+    let ny = map.ys.len();
+    let cell_w = rect.width() / nx as f32;
+    let cell_h = rect.height() / ny as f32;
+    for j in 0..ny {
+        for i in 0..nx {
+            let v = map.values[j * nx + i];
+            if !v.is_finite() {
+                continue;
+            }
+            let t = ((v - min) / span) as f32;
+            let x = rect.left() + i as f32 * cell_w;
+            let y = rect.bottom() - (j + 1) as f32 * cell_h;
+            painter.rect_filled(
+                egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(cell_w, cell_h)),
+                0.0,
+                palette(Palette::Viridis, t),
+            );
+        }
+    }
+    painter.rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::from_gray(210)), egui::StrokeKind::Inside);
+    painter.text(
+        rect.left_top() + egui::vec2(6.0, 4.0),
+        egui::Align2::LEFT_TOP,
+        format!(
+            "{} × {}  {}  [{:.3e}, {:.3e}]",
+            map.x_param, map.y_param, map.metric, min, max
+        ),
+        FontId::proportional(11.0),
+        Color32::from_gray(80),
+    );
 }
 
 fn draw_field(painter: &egui::Painter, field: &Field2D, map: &impl Fn([f64; 3]) -> Pos2) {
@@ -1301,5 +1569,28 @@ mod switch_tests {
         sim.running = true;
         sim.apply_preset(&sim::PRESETS[0]);
         assert!(!sim.running);
+    }
+}
+
+#[cfg(test)]
+mod sweep2_tests {
+    use super::*;
+
+    #[test]
+    fn two_dimensional_sweep_collects_grid() {
+        let mut sim = Simulation::default();
+        sim.sweep2_x = "speed".into();
+        sim.sweep2_y = "angle".into();
+        sim.sweep2_x_min = 10.0;
+        sim.sweep2_x_max = 20.0;
+        sim.sweep2_y_min = 30.0;
+        sim.sweep2_y_max = 60.0;
+        sim.sweep2_n = 3;
+        sim.sweep2_duration = 1.0;
+        sim.sweep2_metric = "height".into();
+        sim.run_sweep2();
+        let map = sim.sweep2_map.as_ref().unwrap();
+        assert_eq!(map.values.len(), 9);
+        assert!(map.values.iter().all(|v| v.is_finite()));
     }
 }

@@ -50,7 +50,8 @@ Switching models always starts the new model paused.
 - equilibrium/Jacobian/eigenvalue stability analysis for 2D systems
 - timestep convergence studies and observed-order estimation
 - A/B comparison snapshots
-- parameter sweeps
+- 1D parameter sweeps and 2D parameter maps
+- saved experiment specs
 - CSV export
 - 2D or 3D projected canvas
 - custom six-state ODE editor
@@ -71,7 +72,7 @@ Switching models always starts the new model paused.
 | Statistical mechanics | 2D Lennard-Jones molecular dynamics, 2D Ising Monte Carlo |
 | Quantum mechanics | Infinite square well, 1D wave packet, 2D Schrödinger dynamics |
 | Optics | Thin-lens ray diagram, double-slit diffraction |
-| Relativity | Minkowski light cone and boosted observer |
+| Relativity | Minkowski light cone, boosted observer, relativistic particle |
 | Solid mechanics | Euler–Bernoulli cantilever, 2D truss FEM, cantilever modes |
 | Mathematical modelling | Lorenz attractor, custom ODE system |
 
