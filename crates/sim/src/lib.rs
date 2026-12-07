@@ -11,7 +11,8 @@ pub mod solver;
 pub mod spec;
 
 pub use model::{
-    Arrow, Circle, Frame, Label, Line, Model, ModelInfo, Observables, ParamDef, Params, Point,
+    Arrow, Circle, Field2D, Frame, Label, Line, Model, ModelInfo, Observables, Palette, ParamDef,
+    Params, Point,
 };
 pub use record::Recorder;
 pub use rng::Rng;

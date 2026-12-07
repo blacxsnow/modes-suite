@@ -1,0 +1,55 @@
+use crate::model::{Frame, Model, ModelInfo, Observables, ParamDef, Params};
+
+/// Static thin-lens ray diagram.
+pub struct ThinLens;
+
+const LENS_PARAMS: &[ParamDef] = &[
+    ParamDef::new("focal", "focal length", 0.55, 0.1, 2.0, 0.05, "m"),
+    ParamDef::new("aperture", "aperture", 0.7, 0.1, 1.2, 0.05, "m"),
+    ParamDef::new("rays", "parallel rays", 9.0, 2.0, 21.0, 1.0, ""),
+];
+
+impl Model for ThinLens {
+    fn info(&self) -> ModelInfo {
+        ModelInfo {
+            id: "optics.thin_lens",
+            name: "Thin lens",
+            category: "Optics",
+            description: "Parallel rays refracted by a thin converging lens.",
+            state_names: &["phase"],
+            params: LENS_PARAMS,
+        }
+    }
+
+    fn initial(&self, _p: &Params) -> Vec<f64> {
+        vec![0.0]
+    }
+
+    fn derivative(&self, _t: f64, _y: &[f64], _p: &Params, dy: &mut [f64]) {
+        dy.fill(0.0);
+    }
+
+    fn observables(&self, _t: f64, _y: &[f64], _p: &Params) -> Observables {
+        Observables::default()
+    }
+
+    fn render(&self, _t: f64, _y: &[f64], p: &Params) -> Frame {
+        let f = p.get_or("focal", 0.55);
+        let aperture = p.get_or("aperture", 0.7);
+        let n = p.get_or("rays", 9.0).round().clamp(2.0, 21.0) as usize;
+        let mut f_frame = Frame::default();
+        f_frame.line([0.0, -aperture, 0.0], [0.0, aperture, 0.0], [45, 112, 179], 2.5);
+        f_frame.line([-1.2, 0.0, 0.0], [1.2, 0.0, 0.0], [170, 170, 175], 1.0);
+        for i in 0..n {
+            let t = if n == 1 { 0.5 } else { i as f64 / (n - 1) as f64 };
+            let y = -aperture + 2.0 * aperture * t;
+            f_frame.line([-1.15, y, 0.0], [0.0, y, 0.0], [199, 68, 64], 1.2);
+            f_frame.line([0.0, y, 0.0], [f, 0.0, 0.0], [199, 68, 64], 1.2);
+            f_frame.line([f, 0.0, 0.0], [1.1, 0.0, 0.0], [199, 68, 64], 0.8);
+        }
+        f_frame.circle([f, 0.0, 0.0], 0.035, [56, 140, 70], true);
+        f_frame.label([f, 0.0, 0.0], "focus", [56, 140, 70]);
+        f_frame.bounds = Some(([-1.2, -1.0, -1.0], [1.2, 1.0, 1.0]));
+        f_frame
+    }
+}

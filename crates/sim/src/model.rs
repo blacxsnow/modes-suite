@@ -139,6 +139,25 @@ pub struct Label {
     pub color: [u8; 3],
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Palette {
+    BlueWhiteRed,
+    Viridis,
+    Heat,
+}
+
+#[derive(Clone, Debug)]
+pub struct Field2D {
+    pub nx: usize,
+    pub ny: usize,
+    pub xmin: f64,
+    pub xmax: f64,
+    pub ymin: f64,
+    pub ymax: f64,
+    pub values: Vec<f64>,
+    pub palette: Palette,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Frame {
     pub points: Vec<Point>,
@@ -146,6 +165,7 @@ pub struct Frame {
     pub arrows: Vec<Arrow>,
     pub circles: Vec<Circle>,
     pub labels: Vec<Label>,
+    pub fields: Vec<Field2D>,
     /// Optional view bounds (min, max) in simulation coordinates.
     pub bounds: Option<([f64; 3], [f64; 3])>,
 }
@@ -178,6 +198,10 @@ impl Frame {
             text: text.into(),
             color,
         });
+    }
+
+    pub fn field(&mut self, field: Field2D) {
+        self.fields.push(field);
     }
 }
 

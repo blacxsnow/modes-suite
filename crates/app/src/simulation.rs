@@ -3,9 +3,10 @@
 
 use std::collections::VecDeque;
 
-use egui::{Color32, FontId, Pos2, Stroke};
+use egui::{Color32, FontId, Pos2, Rect, Stroke};
 use sim::{
-    step, Frame, Model, ModelInfo, Observables, Recorder, SimulationSpec, SolverKind,
+    step, Field2D, Frame, Model, ModelInfo, Observables, Palette, Recorder, SimulationSpec,
+    SolverKind,
 };
 
 const TRAIL_CAP: usize = 2400;
@@ -69,6 +70,7 @@ impl Simulation {
         };
         self.model = model;
         self.spec = SimulationSpec::new(self.model.as_ref(), self.spec.seed);
+        self.spec.solver.dt = suggested_dt(self.info().id);
         self.reset();
         self.status = format!("Loaded {}", self.info().name);
     }
@@ -129,8 +131,8 @@ impl Simulation {
         self.accumulator += real_dt * self.speed;
         let mut guard = 0;
         while self.accumulator >= dt && guard < 2000 {
-            self.step_once();
-            self.accumulator = (self.accumulator - dt).max(0.0);
+            let used = self.step_once();
+            self.accumulator = (self.accumulator - used).max(0.0);
             guard += 1;
         }
         if guard >= 2000 {
@@ -152,6 +154,20 @@ impl Simulation {
                 self.trail.pop_front();
             }
         }
+    }
+}
+
+fn suggested_dt(id: &str) -> f64 {
+    if id.starts_with("quantum.") {
+        0.00005
+    } else if id.starts_with("waves.") || id.starts_with("fluids.") || id.starts_with("statmech.") {
+        0.001
+    } else if id.starts_with("thermo.") {
+        0.002
+    } else if id.starts_with("control.") {
+        0.005
+    } else {
+        0.01
     }
 }
 
@@ -394,6 +410,9 @@ fn canvas(ui: &mut egui::Ui, sim: &Simulation) {
         ));
     }
 
+    for field in &frame.fields {
+        draw_field(&painter, field, &map);
+    }
     for line in &frame.lines {
         painter.line_segment(
             [map(line.a), map(line.b)],
@@ -530,6 +549,78 @@ fn plots(ui: &mut egui::Ui, sim: &mut Simulation) {
         FontId::proportional(12.0),
         Color32::from_gray(90),
     );
+}
+
+fn draw_field(painter: &egui::Painter, field: &Field2D, map: &impl Fn([f64; 3]) -> Pos2) {
+    if field.nx < 2 || field.ny < 2 || field.values.len() < field.nx * field.ny {
+        return;
+    }
+    let mut min = f64::INFINITY;
+    let mut max = f64::NEG_INFINITY;
+    for v in &field.values {
+        if v.is_finite() {
+            min = min.min(*v);
+            max = max.max(*v);
+        }
+    }
+    if !min.is_finite() || !max.is_finite() {
+        return;
+    }
+    if (max - min).abs() < 1e-12 {
+        max = min + 1.0;
+    }
+    let dx = (field.xmax - field.xmin) / (field.nx - 1) as f64;
+    let dy = (field.ymax - field.ymin) / (field.ny - 1) as f64;
+    for j in 0..field.ny - 1 {
+        for i in 0..field.nx - 1 {
+            let idx = j * field.nx + i;
+            let v = field.values[idx];
+            if !v.is_finite() {
+                continue;
+            }
+            let t = ((v - min) / (max - min)) as f32;
+            let x0 = field.xmin + i as f64 * dx;
+            let y0 = field.ymin + j as f64 * dy;
+            let a = map([x0, y0, 0.0]);
+            let b = map([x0 + dx, y0 + dy, 0.0]);
+            let rect = Rect::from_two_pos(a, b);
+            painter.rect_filled(rect, 0.0, palette(field.palette, t));
+        }
+    }
+}
+
+fn palette(palette: Palette, t: f32) -> Color32 {
+    let t = t.clamp(0.0, 1.0);
+    let mix = |a: [f32; 3], b: [f32; 3], u: f32| -> Color32 {
+        Color32::from_rgb(
+            ((a[0] + (b[0] - a[0]) * u) * 255.0) as u8,
+            ((a[1] + (b[1] - a[1]) * u) * 255.0) as u8,
+            ((a[2] + (b[2] - a[2]) * u) * 255.0) as u8,
+        )
+    };
+    match palette {
+        Palette::BlueWhiteRed => {
+            if t < 0.5 {
+                mix([0.10, 0.28, 0.75], [0.98, 0.98, 0.98], t * 2.0)
+            } else {
+                mix([0.98, 0.98, 0.98], [0.78, 0.12, 0.10], (t - 0.5) * 2.0)
+            }
+        }
+        Palette::Heat => {
+            if t < 0.5 {
+                mix([0.03, 0.02, 0.10], [0.85, 0.18, 0.05], t * 2.0)
+            } else {
+                mix([0.85, 0.18, 0.05], [1.0, 0.95, 0.55], (t - 0.5) * 2.0)
+            }
+        }
+        Palette::Viridis => {
+            if t < 0.5 {
+                mix([0.27, 0.00, 0.33], [0.13, 0.57, 0.55], t * 2.0)
+            } else {
+                mix([0.13, 0.57, 0.55], [0.99, 0.91, 0.14], (t - 0.5) * 2.0)
+            }
+        }
+    }
 }
 
 fn color([r, g, b]: [u8; 3]) -> Color32 {

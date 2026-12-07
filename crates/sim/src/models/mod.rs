@@ -1,4 +1,11 @@
+pub mod control;
+pub mod electromagnetism;
+pub mod fields;
 pub mod mechanics;
+pub mod optics;
+pub mod relativity;
+pub mod solids;
+pub mod statmech;
 
 use crate::model::Model;
 
@@ -10,6 +17,18 @@ pub fn all_models() -> Vec<Box<dyn Model>> {
         Box::new(mechanics::CoupledOscillators),
         Box::new(mechanics::DoublePendulum),
         Box::new(mechanics::NBody3),
+        Box::new(fields::Wave1D),
+        Box::new(fields::Wave2D),
+        Box::new(fields::Heat2D),
+        Box::new(fields::Vortex2D),
+        Box::new(fields::Quantum1D),
+        Box::new(electromagnetism::Charges2D),
+        Box::new(control::PidMass),
+        Box::new(control::PidPendulum),
+        Box::new(optics::ThinLens),
+        Box::new(relativity::LightCone),
+        Box::new(statmech::LennardJones2D),
+        Box::new(solids::Cantilever),
     ]
 }
 
