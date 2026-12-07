@@ -11,7 +11,7 @@ Modes is the native Rust + wgpu desktop app in `crates/app`.
 | Implicit `f(x, y, z) = 0` | ✓ raymarch |
 | Parametric surfaces `(x,y,z)(u,v)` | ✓ mesh pass, u/v ranges |
 | 2D / 3D / ND graph modes | ✓ View menu; ND is a first-class mode |
-| Simulation workbench | ✓ model library, solvers, canvas, plots, diagnostics |
+| Simulation workbench | ✓ model library, featured experiments, solvers, canvas, plots, diagnostics |
 | Custom ODE authoring | ✓ six states, parameters, expression derivatives |
 | ODE solvers | ✓ RK4, Euler, adaptive RK45 |
 | PDE models | ✓ heat, 1D/2D wave, vortex advection |

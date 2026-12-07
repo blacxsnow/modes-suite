@@ -5,8 +5,8 @@ use std::collections::VecDeque;
 
 use egui::{Color32, FontId, Pos2, Rect, Stroke};
 use sim::{
-    step, Field2D, Frame, Model, ModelInfo, Observables, Palette, Recorder, SimulationSpec,
-    SolverKind,
+    step, Field2D, Frame, Model, ModelInfo, Observables, Palette, Recorder, SimulationPreset,
+    SimulationSpec, SolverKind,
 };
 
 const TRAIL_CAP: usize = 2400;
@@ -66,6 +66,16 @@ impl Default for Simulation {
 impl Simulation {
     pub fn info(&self) -> ModelInfo {
         self.model.info()
+    }
+
+    pub fn apply_preset(&mut self, preset: &SimulationPreset) {
+        self.set_model(preset.model_id);
+        for (key, value) in preset.params {
+            self.spec.params.set(key, *value);
+        }
+        self.spec.solver.dt = preset.dt;
+        self.reset();
+        self.status = format!("Loaded {}", preset.name);
     }
 
     pub fn set_model(&mut self, id: &str) {
@@ -142,7 +152,10 @@ impl Simulation {
             }
             self.recorder.record(self.time, &obs);
             self.recorder.record_state(&self.state);
-            if self.info().state_names.len() <= 8 {
+            if !matches!(
+                self.info().id.split('.').next(),
+                Some("waves") | Some("thermo") | Some("fluids") | Some("quantum") | Some("statmech")
+            ) {
                 self.push_trail();
             }
         }
@@ -253,6 +266,9 @@ pub fn window(ctx: &egui::Context, sim: &mut Simulation) {
             });
         });
     sim.open = open;
+    if !open {
+        sim.running = false;
+    }
 }
 
 fn top_bar(ui: &mut egui::Ui, sim: &mut Simulation) {
@@ -283,6 +299,13 @@ fn top_bar(ui: &mut egui::Ui, sim: &mut Simulation) {
 fn controls(ui: &mut egui::Ui, sim: &mut Simulation) {
     let models = sim::models::all_models();
     let current = sim.info();
+    ui.collapsing("Featured experiments", |ui| {
+        for preset in sim::PRESETS {
+            if ui.button(preset.name).clicked() {
+                sim.apply_preset(preset);
+            }
+        }
+    });
     let mut selected: Option<&'static str> = None;
     egui::CollapsingHeader::new(format!("Model library — {}", current.name))
         .default_open(true)

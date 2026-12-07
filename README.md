@@ -39,7 +39,8 @@ the numerical core can be tested and reused independently of the renderer.
 
 The workbench includes:
 
-- a grouped model library with editable parameters and initial conditions
+- a grouped model library with featured experiments, editable parameters and
+  initial conditions
 - RK4, explicit Euler and adaptive RK45 solvers
 - run, pause, single-step, reset and speed control
 - a live 2D canvas with trajectories, vectors, particles, fields and labels

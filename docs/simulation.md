@@ -24,6 +24,12 @@ math      existing expression engine, reused by the custom ODE builder
   settings and seed.
 - `Frame` — points, lines, arrows, circles, labels and 2D fields for the canvas.
 
+## Featured experiments
+
+The workbench ships with curated starting points: double pendulum chaos,
+figure-eight three-body, quantum tunnelling, heat diffusion, PID pendulum,
+Lennard-Jones gas and dipole field.
+
 ## Workbench
 
 The workbench is opened from **Tools → Simulation workbench…**.

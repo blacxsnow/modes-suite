@@ -5,6 +5,7 @@
 
 pub mod model;
 pub mod models;
+pub mod presets;
 pub mod record;
 pub mod rng;
 pub mod solver;
@@ -14,6 +15,7 @@ pub use model::{
     Arrow, Circle, Field2D, Frame, Label, Line, Model, ModelInfo, Observables, Palette, ParamDef,
     Params, Point,
 };
+pub use presets::{SimulationPreset, PRESETS};
 pub use record::Recorder;
 pub use rng::Rng;
 pub use solver::{step, SolverConfig, SolverKind};
