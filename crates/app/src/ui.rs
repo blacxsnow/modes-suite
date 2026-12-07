@@ -183,6 +183,13 @@ pub fn build(
                         actions.set_mode = Some(Mode::Two);
                         ui.close();
                     }
+                    if ui
+                        .selectable_label(state.mode == Mode::N, "ND graph")
+                        .clicked()
+                    {
+                        actions.set_mode = Some(Mode::N);
+                        ui.close();
+                    }
                     ui.separator();
                     ui.checkbox(show_keypad, "Keypad");
                     if ui.button("Reset view").clicked() {
@@ -227,7 +234,7 @@ pub fn build(
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.weak(format!("{:.0} fps", diag.fps));
                     ui.separator();
-                    ui.weak(if state.mode == Mode::Two { "2D" } else { "3D" });
+                    ui.weak(state.mode.label());
                 });
             });
         });
@@ -385,7 +392,7 @@ pub fn build(
 
             ui.separator();
             ui.horizontal(|ui| {
-                if state.mode == Mode::Three {
+                if state.mode.is_3d() {
                     ui.weak(format!("domain {:.2}", state.settings.domain));
                     if let Some((w, h)) = graph.target_dims() {
                         ui.weak(format!("{w}×{h}"));
@@ -404,7 +411,7 @@ pub fn build(
 
     // --------------------------------------------------------------- central
     egui::CentralPanel::no_frame().show(root, |ui| {
-        if state.mode == Mode::Two {
+        if state.mode.is_2d() {
             graph2d::show(ui, state, &mut actions.graph_rect);
         } else {
             let rect = ui.max_rect();
@@ -581,7 +588,7 @@ pub fn build(
                 ui.heading("Modes");
                 ui.weak(format!("Version {}", env!("CARGO_PKG_VERSION")));
                 ui.add_space(6.0);
-                ui.label("An offline 3D/2D graphing calculator built with Rust, wgpu and egui.");
+                ui.label("An offline 2D/3D/ND graphing calculator built with Rust, wgpu and egui.");
                 ui.add_space(6.0);
                 ui.label("License: MIT");
                 ui.label("Credits: blacxsnow (see AUTHORS)");
@@ -742,7 +749,7 @@ fn render_items(
                     });
                 }
                 match classify_source(&e.source) {
-                    ExprKind::Parametric if mode == Mode::Three => {
+                    ExprKind::Parametric if mode.is_3d() => {
                         ui.horizontal(|ui| {
                             ui.add_space(28.0);
                             ui.weak("u");
@@ -1030,15 +1037,15 @@ fn format_param_value(value: f64) -> String {
 
 fn slice_panel(ui: &mut egui::Ui, state: &mut State, actions: &mut UiActions, mode: Mode) {
     let hidden: &[usize] = match mode {
-        Mode::Three => &[3, 4, 5], // w, q, r
-        Mode::Two => &[2, 3, 4, 5], // z, w, q, r
+        Mode::Three | Mode::N => &[3, 4, 5], // w, q, r
+        Mode::Two => &[2, 3, 4, 5],          // z, w, q, r
     };
     if !hidden.iter().any(|i| state.used_slices[*i]) && !state.has_parametric4 {
         return;
     }
     ui.add_space(6.0);
     ui.separator();
-    egui::CollapsingHeader::new("Projection slices")
+    egui::CollapsingHeader::new("ND dimensions")
         .default_open(true)
         .show(ui, |ui| {
             ui.weak("Hidden dimensions are held constant.");
@@ -1098,10 +1105,10 @@ fn slice_panel(ui: &mut egui::Ui, state: &mut State, actions: &mut UiActions, mo
                 let changed = ui
                     .checkbox(
                         &mut state.settings.shadow4,
-                        "Shadow projection (4D)",
+                        "ND shadow projection",
                     )
                     .on_hover_text(
-                        "Project the full 4D implicit solution set onto 3D by \
+                        "Project the full ND implicit solution set onto 3D by \
                          minimizing |F| over the w range.",
                     )
                     .changed();

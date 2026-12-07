@@ -424,6 +424,41 @@ fn parametric_surface_renders() {
 }
 
 #[test]
+fn four_dimensional_parametric_surface_renders() {
+    let Some((device, queue)) = hardware_device() else {
+        eprintln!("no hardware Vulkan adapter; skipping GPU test");
+        return;
+    };
+    let mut renderer = Renderer::headless(device.clone(), queue).expect("renderer");
+    renderer.set_options(SceneOptions {
+        domain: 2.0,
+        ..Default::default()
+    });
+    renderer.resize(256, 192);
+    let p = math::compile_parametric(
+        "(x,y,z,w)=(sin(u)*cos(v), cos(u), sin(u)*sin(v), 0)",
+    )
+    .expect("4D sphere parametric");
+    renderer.set_scene(Vec::new(), Vec::new()).expect("scene");
+    renderer.set_parametric(vec![gpu::ParametricSpec {
+        x: p.x,
+        y: p.y,
+        z: p.z,
+        w: p.w,
+        q: None,
+        r: None,
+        u: [0.0, std::f32::consts::PI],
+        v: [0.0, std::f32::consts::TAU],
+        color: [0.9, 0.1, 0.1],
+        alpha: 1.0,
+    }]);
+    renderer.render(0.0).expect("render");
+    let (_w, _h, px) = capture_pixels(&mut renderer, &device).expect("capture");
+    let red = count_red(&px);
+    assert!(red > 200, "4D parametric sphere should render (red={red})");
+}
+
+#[test]
 fn vector_field_renders() {
     let Some((device, queue)) = hardware_device() else {
         eprintln!("no hardware Vulkan adapter; skipping GPU test");

@@ -123,7 +123,7 @@ startup and shown live under **Tools → Diagnostics**.
 * **Timestamps** — Vulkan query sets measure the mesh and scene passes; the
   readback is busy-guarded. `MODES_NO_TS=1` disables the feature.
 
-## 4D and N-D projection
+## ND graphing
 
 * **Variables** — spatial dimensions are `x, y, z, w, q, r`; `t` remains the
   curve parameter. `Program` tracks all spatial uses plus time, and the Rust
@@ -141,7 +141,7 @@ startup and shown live under **Tools → Diagnostics**.
   colour is interpolated by `w`. For 5D/6D surfaces, `axes3` selects which
   three coordinates become visible and the highest hidden coordinate drives the
   colour.
-* **Presets/CLI** — the preset library has a *4D projections* category.
+* **Presets/CLI** — the preset library has an *ND graphing* category with 20 scenes.
   `--slice-w`, `--slice-z`, `--rot4`, `--axes3` and `--shadow` make the
   projection scenes reproducible for screenshots.
 
@@ -203,7 +203,8 @@ undo/redo, keyboard field navigation, auto-growing expression fields, virtual
 keypad, slider animation, inference dialog, JSON import/export, PNG export,
 2D mode (explicit/implicit/parametric/polar/inequalities), expression guide,
 live typeset previews, preset scene library,
-persistence and frame diagnostics.
+persistence, frame diagnostics, and a first-class ND graph mode with slices,
+shadow projection, 4D+ parametric projection and N-D visible axes.
 
 Limits:
 

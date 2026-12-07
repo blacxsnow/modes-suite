@@ -363,7 +363,7 @@ impl App {
             position = Some(PhysicalPosition::new(x.max(0.0), y.max(0.0)));
         }
         let mut attrs = Window::default_attributes()
-            .with_title("Modes — 3D/2D Graphing")
+            .with_title("Modes — 2D/3D/ND Graphing")
             .with_inner_size(LogicalSize::new(want_w, want_h))
             .with_min_inner_size(LogicalSize::new(760.0, 520.0))
             .with_theme(Some(winit::window::Theme::Light));
@@ -783,6 +783,29 @@ impl App {
         if let Some(ortho) = preset.view.ortho {
             self.state.settings.ortho = ortho;
         }
+        if let Some(value) = preset.view.slice_z {
+            self.state.settings.slice_z = value;
+        }
+        if let Some(value) = preset.view.slice_w {
+            self.state.settings.slice_w = value;
+        }
+        if let Some(value) = preset.view.slice_q {
+            self.state.settings.slice_q = value;
+        }
+        if let Some(value) = preset.view.slice_r {
+            self.state.settings.slice_r = value;
+        }
+        if let Some(value) = preset.view.shadow {
+            self.state.settings.shadow4 = value;
+        }
+        if let Some(angles) = preset.view.rotation4_deg {
+            self.state.settings.rot_xw = angles[0].to_radians();
+            self.state.settings.rot_yw = angles[1].to_radians();
+            self.state.settings.rot_zw = angles[2].to_radians();
+        }
+        if let Some(axes) = preset.view.axes3 {
+            self.state.settings.axes3 = axes;
+        }
         self.state.mode = preset.mode;
         if self.state.title.trim().is_empty() || self.state.title == "Untitled Graph" {
             self.state.title = preset.title.to_string();
@@ -793,7 +816,7 @@ impl App {
         let options = self.state.gpu_options();
         if let Some(graph) = self.graph.as_mut() {
             graph.set_options(options);
-            if preset.mode == Mode::Three {
+            if preset.mode.is_3d() {
                 match (preset.view.yaw, preset.view.pitch) {
                     (Some(yaw), Some(pitch)) => graph.set_view(yaw, pitch, 0.0),
                     _ => graph.reset_view(),
@@ -817,7 +840,7 @@ impl App {
             return;
         }
         self.state.mode = mode;
-        if mode == Mode::Three {
+        if mode.is_3d() {
             if let Some(graph) = self.graph.as_mut() {
                 graph.reset_clock();
             }
@@ -1126,7 +1149,7 @@ impl App {
         }
         self.animate_params(now);
 
-        if self.state.mode == Mode::Three {
+        if self.state.mode.is_3d() {
             let w = (self.graph_rect.width() * self.egui_ppp).round().max(1.0) as u32;
             let h = (self.graph_rect.height() * self.egui_ppp).round().max(1.0) as u32;
             graph.resize(w, h);
@@ -1145,13 +1168,13 @@ impl App {
             });
             self.diag.bench_running = true;
         }
-        if self.state.mode == Mode::Three {
+        if self.state.mode.is_3d() {
             if let Err(err) = graph.render(now.duration_since(self.start).as_secs_f32()) {
                 self.status = format!("render: {err}");
             }
         }
         self.graph = Some(graph);
-        self.diag.target = if self.state.mode == Mode::Three {
+        self.diag.target = if self.state.mode.is_3d() {
             self.graph
                 .as_ref()
                 .and_then(|g| g.target_dims())
@@ -1160,7 +1183,7 @@ impl App {
         } else {
             "2D".into()
         };
-        if self.state.mode == Mode::Three {
+        if self.state.mode.is_3d() {
             self.sync_texture();
         }
         self.present(now);
@@ -1275,7 +1298,7 @@ impl App {
         }
         if actions.reset_view {
             match self.state.mode {
-                Mode::Three => {
+                Mode::Three | Mode::N => {
                     if let Some(graph) = self.graph.as_mut() {
                         graph.reset_view();
                     }
@@ -1317,12 +1340,12 @@ impl App {
             state::save_state(&self.state);
             std::process::exit(0);
         }
-        if self.state.mode == Mode::Three && self.state.settings.domain > 0.0 {
+        if self.state.mode.is_3d() && self.state.settings.domain > 0.0 {
             if let Some(graph) = self.graph.as_ref() {
                 self.state.settings.domain = graph.domain();
             }
         }
-        if self.state.mode == Mode::Two && self.state.view2d != self.last_view2d {
+        if self.state.mode.is_2d() && self.state.view2d != self.last_view2d {
             self.last_view2d = self.state.view2d;
             self.save_at = Some(now);
         }
@@ -1729,7 +1752,7 @@ impl ApplicationHandler for App {
                     .cursor
                     .map(|p| self.graph_contains(p))
                     .unwrap_or(false);
-                let is_3d = self.state.mode == Mode::Three;
+                let is_3d = self.state.mode.is_3d();
                 let over_floating = self
                     .input
                     .cursor
@@ -1799,7 +1822,7 @@ impl ApplicationHandler for App {
                     .cursor
                     .map(|p| self.graph_contains(p))
                     .unwrap_or(false);
-                if inside && !self.pointer_over_floating_px() && self.state.mode == Mode::Three {
+                if inside && !self.pointer_over_floating_px() && self.state.mode.is_3d() {
                     let dy = match delta {
                         MouseScrollDelta::LineDelta(_, y) => y * 100.0,
                         MouseScrollDelta::PixelDelta(p) => p.y as f32,
@@ -1878,7 +1901,7 @@ fn main() {
     }
     if std::env::args().any(|a| a == "--help" || a == "-h") {
         println!(
-            "modes — offline 3D/2D graphing calculator\n\n             Usage: modes [options]\n\n             Options:\n               --version, -V       print version and exit\n               --benchmark         run the 150-frame benchmark and exit\n               --preset ID         open a bundled preset by id\n               --domain D          override the 3D cube domain\n               --view2d A,B,C,D    override the 2D view (xmin,xmax,ymin,ymax)\n               --rot4 A,B,C        set 4D rotation (xw,yw,zw degrees)\n               --shadow            render 4D implicit expressions as projections\n               --axes3 A,B,C       choose visible axes for N-D parametric surfaces\n               --slice-z N         set the 2D z slice\n               --slice-w N         set the w slice (3D and 2D)\n               --slice-q N         set the q slice\n               --slice-r N         set the r slice\n               --screenshot PATH   export the graph area and exit\n\n             Environment:\n               MODES_BACKEND=x11   force XWayland\n               MODES_PRESENT_MODE  mailbox | immediate | fifo | fifo-relaxed\n               MODES_GPU=NAME      choose a Vulkan adapter by name fragment\n               MODES_ALLOW_SOFTWARE=1  allow software adapters (diagnostics only)\n               MODES_FIXED_SCALE   pin the graph render scale\n               MODES_NO_TS=1       disable GPU timestamp queries"
+            "modes — offline 2D/3D/ND graphing calculator\n\n             Usage: modes [options]\n\n             Options:\n               --version, -V       print version and exit\n               --benchmark         run the 150-frame benchmark and exit\n               --preset ID         open a bundled preset by id\n               --domain D          override the 3D/ND cube domain\n               --view2d A,B,C,D    override the 2D view (xmin,xmax,ymin,ymax)\n               --rot4 A,B,C        set 4D rotation (xw,yw,zw degrees)\n               --shadow            render ND implicit expressions as full projections\n               --axes3 A,B,C       choose visible axes for N-D parametric surfaces\n               --slice-z N         set the 2D z slice\n               --slice-w N         set the ND w slice\n               --slice-q N         set the q slice\n               --slice-r N         set the r slice\n               --screenshot PATH   export the graph area and exit\n\n             Environment:\n               MODES_BACKEND=x11   force XWayland\n               MODES_PRESENT_MODE  mailbox | immediate | fifo | fifo-relaxed\n               MODES_GPU=NAME      choose a Vulkan adapter by name fragment\n               MODES_ALLOW_SOFTWARE=1  allow software adapters (diagnostics only)\n               MODES_FIXED_SCALE   pin the graph render scale\n               MODES_NO_TS=1       disable GPU timestamp queries"
         );
         return;
     }

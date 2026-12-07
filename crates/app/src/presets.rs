@@ -29,7 +29,7 @@ pub enum Category {
     Polar,
     Inequalities,
     Showcase,
-    Projection,
+    MultiD,
 }
 
 impl Category {
@@ -44,7 +44,7 @@ impl Category {
         Category::Polar,
         Category::Inequalities,
         Category::Showcase,
-        Category::Projection,
+        Category::MultiD,
     ];
 
     pub fn label(self) -> &'static str {
@@ -59,7 +59,7 @@ impl Category {
             Category::Polar => "2D polar & parametric",
             Category::Inequalities => "Inequalities",
             Category::Showcase => "Showcase scenes",
-            Category::Projection => "4D projections",
+            Category::MultiD => "ND graphing",
         }
     }
 }
@@ -152,6 +152,13 @@ pub struct PresetView {
     pub pitch: Option<f32>,
     pub ortho: Option<bool>,
     pub view2d: Option<View2D>,
+    pub slice_z: Option<f32>,
+    pub slice_w: Option<f32>,
+    pub slice_q: Option<f32>,
+    pub slice_r: Option<f32>,
+    pub shadow: Option<bool>,
+    pub rotation4_deg: Option<[f32; 3]>,
+    pub axes3: Option<[u8; 3]>,
 }
 
 const VIEW_2D: View2D = View2D {
@@ -168,6 +175,13 @@ impl PresetView {
         pitch: None,
         ortho: None,
         view2d: None,
+        slice_z: None,
+        slice_w: None,
+        slice_q: None,
+        slice_r: None,
+        shadow: None,
+        rotation4_deg: None,
+        axes3: None,
     };
 
     pub const fn view2d(mut self, view: View2D) -> Self {
@@ -177,6 +191,36 @@ impl PresetView {
 
     pub const fn domain(mut self, domain: f32) -> Self {
         self.domain = Some(domain);
+        self
+    }
+
+    pub const fn slice_w(mut self, value: f32) -> Self {
+        self.slice_w = Some(value);
+        self
+    }
+
+    pub const fn slice_q(mut self, value: f32) -> Self {
+        self.slice_q = Some(value);
+        self
+    }
+
+    pub const fn slice_r(mut self, value: f32) -> Self {
+        self.slice_r = Some(value);
+        self
+    }
+
+    pub const fn shadow(mut self, on: bool) -> Self {
+        self.shadow = Some(on);
+        self
+    }
+
+    pub const fn rotation4_deg(mut self, angles: [f32; 3]) -> Self {
+        self.rotation4_deg = Some(angles);
+        self
+    }
+
+    pub const fn axes3(mut self, axes: [u8; 3]) -> Self {
+        self.axes3 = Some(axes);
         self
     }
 
@@ -486,50 +530,87 @@ pub static PRESETS: &[Preset] = &[
             e(r"(x,y,z)=((2+\cos(u))*\cos(v),(2+\cos(u))*\sin(v),\sin(u))", ORANGE),
         ], PresetView::DEFAULT.domain(5.0)),
 
-    // -------------------------------------------------------------- 4D slices
-    preset!("hypersphere", "Hypersphere slices", Category::Projection, Mode::Three,
+    // -------------------------------------------------------------- ND scenes
+    preset!("hypersphere", "Hypersphere slices", Category::MultiD, Mode::N,
         "A 3-sphere sliced by w. Slide w from -1 to 1 to grow and shrink the sphere.",
         &["4d", "implicit", "slice"], &[e(r"x^2+y^2+z^2+w^2=1", BLUE)],
-        PresetView::DEFAULT.domain(2.0)),
-    preset!("cross-polytope", "Cross-polytope slices", Category::Projection, Mode::Three,
+        PresetView::DEFAULT.domain(2.0).slice_w(0.5)),
+    preset!("cross-polytope", "Cross-polytope slices", Category::MultiD, Mode::N,
         "The 4D analogue of an octahedron, sliced into 3D octahedra.",
         &["4d", "implicit", "slice"], &[e(r"abs(x)+abs(y)+abs(z)+abs(w)=1", ORANGE)],
-        PresetView::DEFAULT.domain(1.6)),
-    preset!("4d-wave", "4D wave", Category::Projection, Mode::Three,
+        PresetView::DEFAULT.domain(1.6).slice_w(0.3)),
+    preset!("4d-wave", "4D wave", Category::MultiD, Mode::N,
         "An explicit surface whose shape depends on the hidden w slice.",
         &["4d", "surface", "slice"], &[e(r"z=\sin(x)\cos(y)\sin(w)", RED)],
-        PresetView::DEFAULT.domain(5.0)),
-    preset!("hypersphere-2d", "Hypersphere 2D slices", Category::Projection, Mode::Two,
+        PresetView::DEFAULT.domain(5.0).slice_w(1.0)),
+    preset!("4d-shadow", "Hypersphere shadow", Category::MultiD, Mode::N,
+        "The full 4D hypersphere projected onto 3D by minimizing |F| over w.",
+        &["4d", "implicit", "shadow"], &[e(r"x^2+y^2+z^2+w^2=1", BLUE)],
+        PresetView::DEFAULT.domain(2.0).shadow(true)),
+    preset!("hypersphere-2d", "Hypersphere 2D slices", Category::MultiD, Mode::Two,
         "A 3-sphere sliced to a 2D circle; change z and w to see the radius change.",
         &["4d", "implicit", "slice"], &[e(r"x^2+y^2+z^2+w^2=1", PURPLE)],
-        PresetView::DEFAULT.view2d(View2D { xmin: -1.6, xmax: 1.6, ymin: -1.2, ymax: 1.2 })),
-    preset!("4d-torus", "4D torus", Category::Projection, Mode::Three,
-        "A torus living in 4D, rotated and projected into 3D. Use the 4D rotation sliders.",
+        PresetView::DEFAULT
+            .view2d(View2D { xmin: -1.6, xmax: 1.6, ymin: -1.2, ymax: 1.2 })
+            .slice_w(0.6)),
+    preset!("4d-torus", "4D torus", Category::MultiD, Mode::N,
+        "A torus with a fourth-coordinate twist, rotated and projected into 3D.",
         &["4d", "parametric", "projection"], &[
-            e(r"(x,y,z,w)=((3+\cos(v))*\cos(u),(3+\cos(v))*\sin(u),\sin(v)*\cos(u),\sin(v)*\sin(u))", ORANGE),
-        ], PresetView::DEFAULT.domain(4.0)),
-    preset!("4d-klein", "Klein bottle in 4D", Category::Projection, Mode::Three,
+            e(r"(x,y,z,w)=((2+\cos(u))*\cos(v),(2+\cos(u))*\sin(v),\sin(u),0.45*\sin(v))", ORANGE),
+        ], PresetView::DEFAULT.domain(3.0).rotation4_deg([0.0, 0.0, 25.0])),
+    preset!("4d-klein", "Klein bottle in 4D", Category::MultiD, Mode::N,
         "A Klein bottle immersed in 4D and projected into 3D.",
         &["4d", "parametric", "projection"], &[
             e(r"(x,y,z,w)=((2+\cos(u))*\cos(v),(2+\cos(u))*\sin(v),\sin(u)*\cos(v/2),\sin(u)*\sin(v/2))", PURPLE),
-        ], PresetView::DEFAULT.domain(3.5)),
-    preset!("hypersphere-5d", "5D hypersphere slices", Category::Projection, Mode::Three,
+        ], PresetView::DEFAULT.domain(3.5).rotation4_deg([30.0, 50.0, 10.0])),
+    preset!("clifford-torus", "Clifford torus", Category::MultiD, Mode::N,
+        "The flat Clifford torus in 4D, rotated and projected into 3D.",
+        &["4d", "parametric", "projection"], &[
+            e(r"(x,y,z,w)=(\cos(u),\sin(u),\cos(v),\sin(v))", BLUE),
+        ], PresetView::DEFAULT.domain(2.0).rotation4_deg([30.0, 45.0, 15.0])),
+    preset!("hypersphere-5d", "5D hypersphere slices", Category::MultiD, Mode::N,
         "A 4-sphere sliced by w and q.",
         &["5d", "implicit", "slice"], &[e(r"x^2+y^2+z^2+w^2+q^2=1", GREEN)],
-        PresetView::DEFAULT.domain(2.0)),
-    preset!("hypersphere-6d", "6D hypersphere slices", Category::Projection, Mode::Three,
+        PresetView::DEFAULT.domain(2.0).slice_w(0.4).slice_q(0.3)),
+    preset!("hypersphere-6d", "6D hypersphere slices", Category::MultiD, Mode::N,
         "A 5-sphere sliced by w, q and r.",
         &["6d", "implicit", "slice"], &[e(r"x^2+y^2+z^2+w^2+q^2+r^2=1", PURPLE)],
-        PresetView::DEFAULT.domain(2.0)),
-    preset!("5d-wave", "5D wave", Category::Projection, Mode::Three,
+        PresetView::DEFAULT.domain(2.0).slice_w(0.4).slice_q(0.3).slice_r(0.2)),
+    preset!("5d-wave", "5D wave", Category::MultiD, Mode::N,
         "An explicit surface controlled by two hidden dimensions, w and q.",
         &["5d", "surface", "slice"], &[e(r"z=\sin(x)\cos(y)\sin(w)\cos(q)", RED)],
-        PresetView::DEFAULT.domain(5.0)),
-    preset!("6d-surface", "6D parametric surface", Category::Projection, Mode::Three,
+        PresetView::DEFAULT.domain(5.0).slice_w(1.0).slice_q(0.5)),
+    preset!("6d-surface", "6D parametric surface", Category::MultiD, Mode::N,
         "A six-coordinate parametric surface. Choose which three axes are visible.",
         &["6d", "parametric", "projection"], &[
             e(r"(x,y,z,w,q,r)=(\cos(u),\sin(u),\cos(v),\sin(v),\sin(u+v),\cos(u-v))", BLUE),
-        ], PresetView::DEFAULT.domain(2.0)),
+        ], PresetView::DEFAULT.domain(2.0).axes3([0, 3, 4])),
+    preset!("hypercube", "Hypercube slices", Category::MultiD, Mode::N,
+        "A 4D cube; each slice is an ordinary 3D cube.",
+        &["4d", "implicit", "slice"], &[e(r"max(max(abs(x),abs(y)),max(abs(z),abs(w)))=1", BLUE)],
+        PresetView::DEFAULT.domain(1.6).slice_w(0.3)),
+    preset!("duocylinder", "Duocylinder slices", Category::MultiD, Mode::N,
+        "The product of two disks in 4D.",
+        &["4d", "implicit", "slice"], &[e(r"max(x^2+y^2,z^2+w^2)=1", GREEN)],
+        PresetView::DEFAULT.domain(2.0).slice_w(0.3)),
+    preset!("4d-hyperboloid", "4D hyperboloid", Category::MultiD, Mode::N,
+        "A one-sheet hyperboloid in four dimensions.",
+        &["4d", "implicit", "slice"], &[e(r"x^2+y^2+z^2-w^2=1", ORANGE)],
+        PresetView::DEFAULT.domain(3.0).slice_w(0.5)),
+    preset!("5d-cross-polytope", "5D cross-polytope", Category::MultiD, Mode::N,
+        "A five-dimensional cross-polytope sliced by w and q.",
+        &["5d", "implicit", "slice"], &[e(r"abs(x)+abs(y)+abs(z)+abs(w)+abs(q)=1", PURPLE)],
+        PresetView::DEFAULT.domain(1.8).slice_w(0.3).slice_q(0.2)),
+    preset!("6d-cross-polytope", "6D cross-polytope", Category::MultiD, Mode::N,
+        "A six-dimensional cross-polytope sliced by w, q and r.",
+        &["6d", "implicit", "slice"], &[e(r"abs(x)+abs(y)+abs(z)+abs(w)+abs(q)+abs(r)=1", RED)],
+        PresetView::DEFAULT.domain(1.8).slice_w(0.3).slice_q(0.2).slice_r(0.1)),
+    preset!("4d-showcase", "4D slice showcase", Category::MultiD, Mode::N,
+        "A hypersphere and a cross-polytope in one slice scene.",
+        &["4d", "implicit", "slice", "showcase"], &[
+            e(r"x^2+y^2+z^2+w^2=1", BLUE).with_alpha(0.45),
+            e(r"abs(x)+abs(y)+abs(z)+abs(w)=1", ORANGE),
+        ], PresetView::DEFAULT.domain(2.0).slice_w(0.5)),
 ];
 
 pub fn find(id: &str) -> Option<&'static Preset> {
@@ -613,6 +694,7 @@ pub fn window(
                     ("All", None),
                     ("3D", Some(Mode::Three)),
                     ("2D", Some(Mode::Two)),
+                    ("ND", Some(Mode::N)),
                 ] {
                     if ui
                         .selectable_label(library.mode == mode, label)
@@ -672,7 +754,7 @@ pub fn window(
                         egui::Frame::group(ui.style()).show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.strong(preset.title);
-                                ui.weak(if preset.mode == Mode::Two { "2D" } else { "3D" });
+                                ui.weak(preset.mode.label());
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {

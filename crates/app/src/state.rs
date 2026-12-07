@@ -31,6 +31,26 @@ pub enum Mode {
     Three,
     #[serde(rename = "2d")]
     Two,
+    #[serde(rename = "nd")]
+    N,
+}
+
+impl Mode {
+    pub fn is_2d(self) -> bool {
+        matches!(self, Mode::Two)
+    }
+
+    pub fn is_3d(self) -> bool {
+        matches!(self, Mode::Three | Mode::N)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Mode::Three => "3D",
+            Mode::Two => "2D",
+            Mode::N => "ND",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

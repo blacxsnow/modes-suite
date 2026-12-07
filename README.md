@@ -1,4 +1,4 @@
-# Modes — native 3D/2D graphing
+# Modes — native 2D/3D/ND graphing
 
 A local, GPU-accelerated graphing calculator with a clean, modern interface.
 The math core, WGSL shaders and wgpu renderer are Rust; the window and UI use
@@ -6,14 +6,15 @@ winit + egui. Everything runs offline on the GPU through Vulkan.
 
 ![Modes preset gallery](docs/screenshot.png)
 
-Bundled presets cover 3D surfaces and parametric meshes, implicit surfaces,
-vector fields, 2D functions, polar curves, shaded inequalities, and 4D/N-D
-projection scenes.
+Bundled presets cover 2D curves, 3D surfaces and parametric meshes, implicit
+surfaces, vector fields, polar curves, shaded inequalities, and a full ND
+graphing catalog.
 
-## 4D / N-D projection
+## ND graphing
 
 The math core accepts six spatial dimensions — `x y z w q r` — and projects
-them into the existing 3D and 2D views:
+them into the existing 3D and 2D views. ND graphing is a first-class mode
+alongside **2D graph** and **3D graph** (View → ND graph):
 
 - **Slices** hold hidden dimensions constant. In 3D, `w q r` get sliders; in
   2D, `z w q r` get sliders. The `w` slice can animate.
@@ -22,10 +23,12 @@ them into the existing 3D and 2D views:
 - **4D parametric surfaces** rotate in the `xw`, `yw` and `zw` planes and project
   into 3D with perspective; colour encodes the fourth coordinate.
 - **N-D parametric surfaces** can use any three of `x y z w q r` as visible axes.
-- Presets include hypersphere slices, cross-polytopes, 4D tori, Klein bottles,
-  5D/6D hyperspheres and 6D parametric surfaces.
+- The **ND graphing** preset catalog contains 20 scenes: 4D/5D/6D slices,
+  hypersphere shadows, hypercubes, duocylinders, 4D tori, Clifford tori,
+  Klein bottles, cross-polytopes and 6D parametric surfaces. Presets restore
+  their slice values, shadow mode, rotation and visible axes.
 
-![Projection gallery](docs/projection.png)
+![ND graphing gallery](docs/nd-graphing.png)
 
 ## Quick start
 
@@ -74,12 +77,12 @@ modes --screenshot graph.png                   # export the graph area and exit
 - Explicit surfaces `z = f(x, y)` from a cached GPU heightfield.
 - Implicit surfaces `f(x, y, z) = 0` raymarched on the GPU.
 - Parametric surfaces `(x, y, z) = (f(u, v), g(u, v), h(u, v))` with u/v ranges.
-- 4D/N-D slices: equations may use `x y z w q r`; hidden dimensions are exposed
+- ND slices: equations may use `x y z w q r`; hidden dimensions are exposed
   as sliders, with `w` animation in 3D and 2D.
-- Shadow projection of 4D implicit equations (`min |F|` over the hidden range).
+- ND shadow projection (`min |F|` over the hidden range).
 - 4D parametric surfaces `(x,y,z,w)(u,v)` with XW/YW/ZW rotation, perspective
   projection and `w` colour encoding.
-- N-D parametric surfaces with selectable visible axes.
+- ND parametric surfaces with selectable visible axes.
 - Vector fields `field = (Fx, Fy, Fz)` with configurable arrow density and scale.
 - Restrictions `z = \sin(x)\cos(y)\{-2 < x < 2\}` on surfaces and 2D curves.
 - Per-expression colour, opacity and visibility.
@@ -92,9 +95,10 @@ modes --screenshot graph.png                   # export the graph area and exit
   value box accepts exact decimals (no step rounding); typing a value outside
   the slider range widens the range instead of clamping it.
 - Undo/redo, JSON import/export, autosave and PNG export.
+- 2D / 3D / ND graph modes in the View menu.
 - 20 expressions, keyboard navigation, virtual keypad and an in-app expression
   guide (Tools → Expression guide…).
-- **Preset library** (Tools → Preset library…) with complete 2D/3D scenes:
+- **Preset library** (Tools → Preset library…) with complete 2D/3D/ND scenes:
   surfaces, implicit forms, parametric meshes, fields, restrictions, opacity,
   animated sliders, polar curves and inequalities. Cards can be opened as full
   scenes or added to the current list.

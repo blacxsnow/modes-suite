@@ -36,6 +36,7 @@ pub struct Section {
 
 const S3D: Mode = Mode::Three;
 const S2D: Mode = Mode::Two;
+const SND: Mode = Mode::N;
 
 pub const SECTIONS: &[Section] = &[
     Section {
@@ -99,38 +100,38 @@ pub const SECTIONS: &[Section] = &[
         ],
     },
     Section {
-        title: "4D and N-D projection",
-        blurb: "Use x, y, z, w, q, r as spatial dimensions. In 3D, w/q/r are held at the Projection slices in the sidebar; in 2D, z/w/q/r are sliced. 4D+ parametric surfaces can project with rotation or visible-axis selection.",
+        title: "ND graphing",
+        blurb: "Use x, y, z, w, q, r as spatial dimensions. In 3D, w/q/r are held at the ND dimensions in the sidebar; in 2D, z/w/q/r are sliced. 4D+ parametric surfaces can project with rotation or visible-axis selection.",
         examples: &[
             Example {
                 source: "x^2 + y^2 + z^2 + w^2 = 1",
-                note: "Hypersphere slice; animate w in Projection slices.",
+                note: "Hypersphere slice; animate w in ND dimensions.",
                 kind: Kind::Surface,
-                mode: S3D,
+                mode: SND,
             },
             Example {
                 source: "abs(x) + abs(y) + abs(z) + abs(w) = 1",
                 note: "4D cross-polytope; slices are octahedra.",
                 kind: Kind::Surface,
-                mode: S3D,
+                mode: SND,
             },
             Example {
                 source: "(x,y,z,w) = ((3+cos(v))cos(u), (3+cos(v))sin(u), sin(v)cos(u), sin(v)sin(u))",
                 note: "4D torus; use the 4D rotation sliders.",
                 kind: Kind::Parametric,
-                mode: S3D,
+                mode: SND,
             },
             Example {
                 source: "x^2 + y^2 + z^2 + w^2 + q^2 + r^2 = 1",
                 note: "6D hypersphere; w, q and r get slice sliders.",
                 kind: Kind::Surface,
-                mode: S3D,
+                mode: SND,
             },
             Example {
                 source: "(x,y,z,w,q,r) = (cos(u), sin(u), cos(v), sin(v), sin(u+v), cos(u-v))",
-                note: "6D parametric surface; choose visible axes in Projection slices.",
+                note: "6D parametric surface; choose visible axes in ND dimensions.",
                 kind: Kind::Parametric,
-                mode: S3D,
+                mode: SND,
             },
         ],
     },
