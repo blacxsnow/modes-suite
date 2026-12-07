@@ -1,3 +1,4 @@
+pub mod acoustics;
 pub mod chaos;
 pub mod contact;
 pub mod circuits;
@@ -7,13 +8,16 @@ pub mod electromagnetism;
 pub mod fields;
 pub mod fluids;
 pub mod flow;
+pub mod hamiltonian;
 pub mod frames;
 pub mod maxwell;
+pub mod nuclear;
 pub mod nbody_gpu;
 pub mod ising;
 pub mod mechanics;
 pub mod optics;
 pub mod quantum_static;
+pub mod plasma;
 pub mod rigid;
 pub mod relativity;
 pub mod relativity_dyn;
@@ -27,6 +31,10 @@ pub fn all_models() -> Vec<Box<dyn Model>> {
     vec![
         Box::new(mechanics::Projectile),
         Box::new(mechanics::Harmonic),
+        Box::new(hamiltonian::Duffing),
+        Box::new(acoustics::AcousticTube),
+        Box::new(nuclear::DecayChain),
+        Box::new(plasma::PlasmaOscillation),
         Box::new(contact::BouncingBall),
         Box::new(frames::Foucault),
         Box::new(relativity_dyn::RelativisticParticle),

@@ -23,6 +23,8 @@
   series RLC, infinite square well, potential flow past a cylinder, 2D Ising
   Monte Carlo, double-slit diffraction and a relativistic particle.
 - 2D parameter maps and saved experiment specs.
+- Named-state arbitrary-dimensional ODE systems, Hamiltonian Duffing oscillator,
+  driven acoustic tube, plasma oscillation and radioactive decay chain.
 - ND graphing: `x y z w q r` spatial variables, slice controls,
   shadow projection, 4D parametric rotation/perspective and N-D visible axes.
 - Arbitrary-dimensional named-state ODE authoring.

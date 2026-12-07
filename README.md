@@ -60,8 +60,9 @@ Model families currently included:
 
 - **Classical mechanics** — projectile, harmonic oscillator, spring–mass–damper,
   pendulum, coupled oscillators, double pendulum, Foucault pendulum, bouncing
-  ball, free rigid body, three-body gravity, 512-particle GPU N-body
-- **Waves** — 1D string, 2D wave field
+  ball, Hamiltonian Duffing oscillator, free rigid body, three-body gravity,
+  512-particle GPU N-body
+- **Waves** — 1D string, 2D wave field, driven acoustic tube
 - **Electromagnetism** — charges, field vectors, test-charge motion, series RLC,
   1D FDTD Maxwell
 - **Control** — PID mass–spring and PID pendulum
@@ -71,10 +72,13 @@ Model families currently included:
 - **Statistical mechanics** — Lennard-Jones molecular dynamics and the 2D Ising model
 - **Quantum mechanics** — infinite square well, 1D wave packet and 2D
   Schrödinger dynamics
+- **Plasma physics** — cold electron plasma oscillation
+- **Nuclear physics** — two-stage radioactive decay chain
 - **Optics** — thin-lens ray diagram and double-slit diffraction
 - **Relativity** — Minkowski light cone, boosted observer, relativistic particle
 - **Solid mechanics** — Euler–Bernoulli cantilever, 2D truss FEM, cantilever modes
-- **Mathematical modelling** — Lorenz attractor and custom ODE systems
+- **Mathematical modelling** — Lorenz attractor, arbitrary-dimensional named-state
+  ODE systems, six-state quick editor
 
 Command-line entry points:
 

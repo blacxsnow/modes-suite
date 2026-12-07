@@ -26,6 +26,7 @@ Modes is the native Rust + wgpu desktop app in `crates/app`.
 | CSV export | ✓ recorded time series |
 | 3D simulation canvas | ✓ projected 3D view |
 | Simulation workspace | ✓ replaces graph view; graph rendering paused |
+| Hamiltonian / plasma / nuclear models | ✓ Duffing, plasma oscillation, decay chain |
 | GPU compute | ✓ N-body kernel with CPU fallback and parity test |
 | ND implicit variables `x y z w q r` | ✓ slice controls for hidden dimensions |
 | ND shadow projection | ✓ min-over-w raymarch; 2D filled projection |

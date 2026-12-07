@@ -64,7 +64,7 @@ Switching models always starts the new model paused.
 |---|---|
 | Classical mechanics | Projectile, mass–spring–damper, simple pendulum, coupled oscillators, double pendulum, three-body gravity, 512-particle GPU N-body |
 | Celestial mechanics | Three-body figure-eight orbit |
-| Waves | 1D string, 2D wave equation |
+| Waves | 1D string, 2D wave equation, driven acoustic tube |
 | Electromagnetism | Dipole field with a moving test charge, series RLC, 1D FDTD Maxwell |
 | Control systems | PID mass–spring, PID pendulum |
 | Thermodynamics | 2D heat equation |
@@ -73,8 +73,10 @@ Switching models always starts the new model paused.
 | Quantum mechanics | Infinite square well, 1D wave packet, 2D Schrödinger dynamics |
 | Optics | Thin-lens ray diagram, double-slit diffraction |
 | Relativity | Minkowski light cone, boosted observer, relativistic particle |
+| Plasma physics | Cold electron plasma oscillation |
+| Nuclear physics | Two-stage radioactive decay chain |
 | Solid mechanics | Euler–Bernoulli cantilever, 2D truss FEM, cantilever modes |
-| Mathematical modelling | Lorenz attractor, arbitrary-dimensional custom ODE system |
+| Mathematical modelling | Lorenz attractor, arbitrary-dimensional named-state ODE system, six-state quick editor |
 
 ## GPU compute
 
