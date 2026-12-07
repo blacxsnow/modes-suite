@@ -24,6 +24,7 @@ pub struct Simulation {
     pub accumulator: f64,
     pub recorder: Recorder,
     pub step_ms: f64,
+    record_stride: u64,
     pub energy0: Option<f64>,
     pub trail: VecDeque<[f64; 3]>,
     pub plot_key: String,
@@ -53,6 +54,7 @@ impl Default for Simulation {
             accumulator: 0.0,
             recorder,
             step_ms: 0.0,
+            record_stride: 1,
             energy0: None,
             trail: VecDeque::new(),
             plot_key: "energy".into(),
@@ -71,6 +73,7 @@ impl Simulation {
             self.model = Box::new(self.custom.clone());
             self.spec = SimulationSpec::new(self.model.as_ref(), self.spec.seed);
             self.spec.solver.dt = suggested_dt(id);
+            self.record_stride = 1;
             self.reset();
             self.status = "Loaded Custom ODE system".into();
             return;
@@ -81,6 +84,7 @@ impl Simulation {
         self.model = model;
         self.spec = SimulationSpec::new(self.model.as_ref(), self.spec.seed);
         self.spec.solver.dt = suggested_dt(self.info().id);
+        self.record_stride = suggested_record_stride(self.info().id);
         self.reset();
         self.status = format!("Loaded {}", self.info().name);
     }
@@ -127,17 +131,21 @@ impl Simulation {
         );
         self.time += h;
         self.steps += 1;
-        let mut obs = self.observables();
-        let names = self.info().state_names;
-        for (i, value) in self.state.iter().enumerate() {
-            let name = names.get(i).copied().unwrap_or("state");
-            if !obs.values.contains_key(name) {
-                obs.set(name, *value);
+        if self.record_stride <= 1 || self.steps % self.record_stride == 0 {
+            let mut obs = self.observables();
+            let names = self.info().state_names;
+            for (i, value) in self.state.iter().enumerate() {
+                let name = names.get(i).copied().unwrap_or("state");
+                if !obs.values.contains_key(name) {
+                    obs.set(name, *value);
+                }
+            }
+            self.recorder.record(self.time, &obs);
+            self.recorder.record_state(&self.state);
+            if self.info().state_names.len() <= 8 {
+                self.push_trail();
             }
         }
-        self.recorder.record(self.time, &obs);
-        self.recorder.record_state(&self.state);
-        self.push_trail();
         self.step_ms = started.elapsed().as_secs_f64() * 1000.0;
         h
     }
@@ -180,6 +188,19 @@ impl Simulation {
     }
 }
 
+fn suggested_record_stride(id: &str) -> u64 {
+    if id.starts_with("quantum.")
+        || id.starts_with("waves.")
+        || id.starts_with("fluids.")
+        || id.starts_with("thermo.")
+        || id.starts_with("statmech.")
+    {
+        20
+    } else {
+        1
+    }
+}
+
 fn suggested_dt(id: &str) -> f64 {
     if id.starts_with("quantum.") {
         0.00005
@@ -199,11 +220,16 @@ pub fn window(ctx: &egui::Context, sim: &mut Simulation) {
         return;
     }
     let mut open = sim.open;
+    let screen = ctx.content_rect().size();
+    let size = egui::vec2(
+        (screen.x - 40.0).clamp(680.0, 1120.0),
+        (screen.y - 40.0).clamp(520.0, 820.0),
+    );
     egui::Window::new("Simulation workbench")
         .open(&mut open)
         .collapsible(false)
         .resizable(true)
-        .default_size(egui::vec2(1180.0, 820.0))
+        .default_size(size)
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .show(ctx, |ui| {
             top_bar(ui, sim);
@@ -600,10 +626,13 @@ fn plots(ui: &mut egui::Ui, sim: &mut Simulation) {
             - ((v - ymin) / (ymax - ymin).max(1e-12)) as f32 * rect.height();
         Pos2::new(x, y)
     };
+    let n = times.len().min(series.len());
+    let stride = (n / 2400).max(1);
     let pts: Vec<Pos2> = times
         .iter()
         .zip(series.iter())
         .filter(|(_, v)| v.is_finite())
+        .step_by(stride)
         .map(|(t, v)| map(*t, *v))
         .collect();
     if pts.len() >= 2 {

@@ -1,6 +1,7 @@
-# Modes — native 2D/3D/ND graphing
+# Modes — native graphing and simulation workbench
 
-A local, GPU-accelerated graphing calculator with a clean, modern interface.
+A local, GPU-accelerated graphing calculator and numerical simulation workbench
+with a clean, modern interface.
 The math core, WGSL shaders and wgpu renderer are Rust; the window and UI use
 winit + egui. Everything runs offline on the GPU through Vulkan.
 
@@ -29,6 +30,46 @@ alongside **2D graph** and **3D graph** (View → ND graph):
   their slice values, shadow mode, rotation and visible axes.
 
 ![ND graphing gallery](docs/nd-graphing.png)
+
+## Simulation workbench
+
+**Tools → Simulation workbench…** opens the numerical physics and modelling
+environment. It runs on a separate `sim` crate with no GPU or UI dependency, so
+the numerical core can be tested and reused independently of the renderer.
+
+The workbench includes:
+
+- a grouped model library with editable parameters and initial conditions
+- RK4, explicit Euler and adaptive RK45 solvers
+- run, pause, single-step, reset and speed control
+- a live 2D canvas with trajectories, vectors, particles, fields and labels
+- time-series plots and diagnostics (energy drift, momentum, norm, step time)
+- reproducible simulation specs (copy/export JSON)
+- a custom six-state ODE editor using `x y z w q r`, time `t` and parameters `a…p`
+
+Model families currently included:
+
+- **Classical mechanics** — projectile, spring–mass–damper, pendulum, coupled
+  oscillators, double pendulum, three-body gravity
+- **Waves** — 1D string, 2D wave field
+- **Electromagnetism** — charges, field vectors, test-charge motion
+- **Control** — PID mass–spring and PID pendulum
+- **Thermodynamics** — 2D heat diffusion
+- **Fluid mechanics** — vortex dye advection
+- **Statistical mechanics** — Lennard-Jones molecular dynamics
+- **Quantum mechanics** — 1D Schrödinger wave packet with a barrier
+- **Optics** — thin-lens ray diagram
+- **Relativity** — Minkowski light cone and boosted observer
+- **Solid mechanics** — Euler–Bernoulli cantilever
+- **Mathematical modelling** — custom ODE systems
+
+Command-line entry points:
+
+```bash
+modes --simulation
+modes --sim-model mechanics.double_pendulum --sim-run
+modes --sim-model thermo.heat2d --sim-run
+```
 
 ## Quick start
 
@@ -96,6 +137,7 @@ modes --screenshot graph.png                   # export the graph area and exit
   the slider range widens the range instead of clamping it.
 - Undo/redo, JSON import/export, autosave and PNG export.
 - 2D / 3D / ND graph modes in the View menu.
+- Simulation workbench with ODE/PDE models, solver controls, plots and diagnostics.
 - 20 expressions, keyboard navigation, virtual keypad and an in-app expression
   guide (Tools → Expression guide…).
 - **Preset library** (Tools → Preset library…) with complete 2D/3D/ND scenes:
@@ -221,7 +263,7 @@ How it works:
 4. The graph is rendered into an `Rgba8Unorm` target which egui composites under
    the sidebar; the swapchain is only touched by the UI pass.
 
-More detail: [`docs/native.md`](docs/native.md). Feature coverage is listed in
+More detail: [`docs/native.md`](docs/native.md) and [`docs/simulation.md`](docs/simulation.md). Feature coverage is listed in
 [`docs/feature-matrix.md`](docs/feature-matrix.md).
 
 ## Credits and license

@@ -11,6 +11,7 @@ crates; `crates/app` owns the window, UI and input.
 | `math` | LaTeX normaliser, Pratt parser, AST, SSA-style `Program`, f64 CPU evaluator, 2D/parametric/inequality compilation |
 | `shader` | WGSL generation: heightfield compute, scene raymarch, blit |
 | `gpu` | wgpu device/queue/surface, pipelines, buffers, bind groups, camera, interaction, mesh/vector geometry, capture |
+| `sim` | backend-independent simulation state, models, solvers, recording, diagnostics and specs |
 | `app` | Native winit + egui front-end, persistence, benchmark, PNG export |
 
 ## Application layout
@@ -122,6 +123,15 @@ startup and shown live under **Tools → Diagnostics**.
   **Adaptive resolution** and **Lock render resolution**.
 * **Timestamps** — Vulkan query sets measure the mesh and scene passes; the
   readback is busy-guarded. `MODES_NO_TS=1` disables the feature.
+
+## Simulation workbench
+
+`sim` owns all numerical state and has no renderer dependency. The native
+workbench (`app/src/simulation.rs`) drives it and draws its `Frame` primitives
+with egui. Models currently span classical mechanics, waves, electromagnetism,
+control, thermodynamics, fluids, statistical mechanics, quantum mechanics,
+optics, relativity and solid mechanics; a six-state custom ODE model reuses the
+`math` expression compiler. See [`simulation.md`](simulation.md).
 
 ## ND graphing
 
