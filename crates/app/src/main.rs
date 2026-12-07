@@ -1505,13 +1505,16 @@ impl App {
         encoder.set_depth(png::BitDepth::Eight);
         match encoder.write_header() {
             Ok(mut writer) => match writer.write_image_data(&rgba) {
-                Ok(()) => {
-                    self.status = format!("Saved {cw}×{ch} → {}", path.display());
-                    log::info!("screenshot saved to {}", path.display());
-                    if explicit.is_some() {
-                        std::process::exit(0);
+                Ok(()) => match writer.finish() {
+                    Ok(()) => {
+                        self.status = format!("Saved {cw}×{ch} → {}", path.display());
+                        log::info!("screenshot saved to {}", path.display());
+                        if explicit.is_some() {
+                            std::process::exit(0);
+                        }
                     }
-                }
+                    Err(err) => self.status = format!("Export failed: {err}"),
+                },
                 Err(err) => self.status = format!("Export failed: {err}"),
             },
             Err(err) => self.status = format!("Export failed: {err}"),
@@ -1822,7 +1825,7 @@ fn main() {
     }
     if std::env::args().any(|a| a == "--help" || a == "-h") {
         println!(
-            "modes — offline 3D/2D graphing calculator\n\n             Usage: modes [options]\n\n             Options:\n               --version, -V       print version and exit\n               --benchmark         run the 150-frame benchmark and exit\n               --screenshot PATH   export the graph area and exit\n\n             Environment:\n               MODES_BACKEND=x11   force XWayland\n               MODES_PRESENT_MODE  mailbox | immediate | fifo | fifo-relaxed\n               MODES_GPU=NAME      choose a Vulkan adapter by name fragment\n               MODES_ALLOW_SOFTWARE=1  allow software adapters (diagnostics only)\n               MODES_FIXED_SCALE   pin the graph render scale\n               MODES_NO_TS=1       disable GPU timestamp queries"
+            "modes — offline 3D/2D graphing calculator\n\n             Usage: modes [options]\n\n             Options:\n               --version, -V       print version and exit\n               --benchmark         run the 150-frame benchmark and exit\n               --preset ID         open a bundled preset by id\n               --domain D          override the 3D cube domain\n               --view2d A,B,C,D    override the 2D view (xmin,xmax,ymin,ymax)\n               --screenshot PATH   export the graph area and exit\n\n             Environment:\n               MODES_BACKEND=x11   force XWayland\n               MODES_PRESENT_MODE  mailbox | immediate | fifo | fifo-relaxed\n               MODES_GPU=NAME      choose a Vulkan adapter by name fragment\n               MODES_ALLOW_SOFTWARE=1  allow software adapters (diagnostics only)\n               MODES_FIXED_SCALE   pin the graph render scale\n               MODES_NO_TS=1       disable GPU timestamp queries"
         );
         return;
     }
@@ -1859,6 +1862,48 @@ fn main() {
     if std::env::args().any(|a| a == "--benchmark") {
         app.bench_on_start = true;
         app.bench_exit = true;
+    }
+    if let Some(i) = std::env::args().position(|a| a == "--preset") {
+        match std::env::args().nth(i + 1) {
+            Some(id) => app.apply_preset(&id, false),
+            None => {
+                eprintln!("modes: --preset requires a preset id");
+                std::process::exit(2);
+            }
+        }
+    }
+    if let Some(i) = std::env::args().position(|a| a == "--domain") {
+        let Some(raw) = std::env::args().nth(i + 1) else {
+            eprintln!("modes: --domain requires a positive number");
+            std::process::exit(2);
+        };
+        match raw.trim().parse::<f32>() {
+            Ok(domain) if domain > 0.0 => app.state.settings.domain = domain,
+            _ => {
+                eprintln!("modes: invalid --domain value: {raw}");
+                std::process::exit(2);
+            }
+        }
+    }
+    if let Some(i) = std::env::args().position(|a| a == "--view2d") {
+        let Some(raw) = std::env::args().nth(i + 1) else {
+            eprintln!("modes: --view2d requires xmin,xmax,ymin,ymax");
+            std::process::exit(2);
+        };
+        let values: Vec<f32> = raw
+            .split(',')
+            .filter_map(|part| part.trim().parse::<f32>().ok())
+            .collect();
+        if values.len() != 4 || values[0] >= values[1] || values[2] >= values[3] {
+            eprintln!("modes: invalid --view2d value: {raw}");
+            std::process::exit(2);
+        }
+        app.state.view2d = state::View2D {
+            xmin: values[0],
+            xmax: values[1],
+            ymin: values[2],
+            ymax: values[3],
+        };
     }
     if let Some(i) = std::env::args().position(|a| a == "--screenshot") {
         let path = std::env::args()

@@ -10,5 +10,6 @@
 - Live typeset expression previews.
 - Preset library with complete 2D/3D scenes.
 - Benchmark with CPU and GPU pass timestamps, diagnostics and PNG export.
+- Reproducible preset screenshots with `--preset`, `--domain` and `--view2d`.
 - Vulkan adapter selection with hardware/software policy and `MODES_GPU`
   override.

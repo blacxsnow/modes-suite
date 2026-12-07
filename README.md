@@ -4,7 +4,10 @@ A local, GPU-accelerated graphing calculator with a clean, modern interface.
 The math core, WGSL shaders and wgpu renderer are Rust; the window and UI use
 winit + egui. Everything runs offline on the GPU through Vulkan.
 
-![Modes](docs/screenshot.png)
+![Modes preset gallery](docs/screenshot.png)
+
+Bundled presets cover 3D surfaces and parametric meshes, implicit surfaces,
+vector fields, 2D functions, polar curves, and shaded inequalities.
 
 ## Quick start
 
@@ -38,6 +41,9 @@ MODES_NO_TS=1 ./run-native.sh                  # disable GPU timestamps
 MODES_GPU=amd ./run-native.sh                  # choose Vulkan adapter by name
 MODES_ALLOW_SOFTWARE=1 ./run-native.sh         # diagnostics only
 modes --benchmark                              # 150-frame benchmark, prints and exits
+modes --preset gyroid                          # open a bundled preset by id
+modes --preset rose-5 --view2d -1.5,1.5,-1.2,1.2  # override the 2D view
+modes --preset gyroid --domain 4.0             # override the 3D cube domain
 modes --screenshot graph.png                   # export the graph area and exit
 ```
 
