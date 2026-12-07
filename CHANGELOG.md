@@ -22,7 +22,8 @@
 - Harmonic oscillator, free rigid body, Foucault pendulum, bouncing ball,
   series RLC, infinite square well, potential flow past a cylinder, 2D Ising
   Monte Carlo, double-slit diffraction and a relativistic particle.
-- 2D parameter maps and saved experiment specs.
+- 2D parameter maps, optimization, Monte Carlo uncertainty propagation and
+  saved experiment specs.
 - Named-state arbitrary-dimensional ODE systems, Hamiltonian Duffing oscillator,
   driven acoustic tube, plasma oscillation and radioactive decay chain.
 - ND graphing: `x y z w q r` spatial variables, slice controls,

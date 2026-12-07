@@ -57,6 +57,19 @@ pub struct Simulation {
     pub sweep2_duration: f64,
     pub sweep2_metric: String,
     pub sweep2_map: Option<SweepMap>,
+    pub opt_param: String,
+    pub opt_min: f64,
+    pub opt_max: f64,
+    pub opt_maximize: bool,
+    pub opt_duration: f64,
+    pub opt_metric: String,
+    pub opt_result: Option<(f64, f64)>,
+    pub unc_param: String,
+    pub unc_sigma: f64,
+    pub unc_samples: u32,
+    pub unc_duration: f64,
+    pub unc_metric: String,
+    pub unc_result: Option<(f64, f64, f64, f64)>,
 }
 
 pub struct SweepMap {
@@ -124,6 +137,19 @@ impl Default for Simulation {
             sweep2_duration: 1.0,
             sweep2_metric: String::new(),
             sweep2_map: None,
+            opt_param: String::new(),
+            opt_min: 0.0,
+            opt_max: 1.0,
+            opt_maximize: false,
+            opt_duration: 1.0,
+            opt_metric: String::new(),
+            opt_result: None,
+            unc_param: String::new(),
+            unc_sigma: 0.1,
+            unc_samples: 32,
+            unc_duration: 1.0,
+            unc_metric: String::new(),
+            unc_result: None,
         }
     }
 }
@@ -482,6 +508,118 @@ impl Simulation {
             metric,
         });
         self.status = format!("2D sweep complete ({n}×{n})");
+    }
+
+    fn evaluate_point(&self, key: &str, value: f64, duration: f64, metric: &str) -> f64 {
+        let mut p = self.spec.params.clone();
+        p.set(key, value);
+        let model = self.make_model();
+        let mut state = model.initial(&p);
+        let mut time = 0.0;
+        let mut steps = 0u32;
+        while time < duration && steps < 200_000 {
+            let h = model.step(time, &mut state, &p, &self.spec.solver);
+            if !h.is_finite() || h <= 0.0 {
+                break;
+            }
+            time += h;
+            steps += 1;
+        }
+        let mut obs = model.observables(time, &state, &p);
+        let names = model.state_labels();
+        for (i, v) in state.iter().enumerate() {
+            let name = names.get(i).map(|s| s.as_str()).unwrap_or("state");
+            if !obs.values.contains_key(name) {
+                obs.set(name, *v);
+            }
+        }
+        if metric == "energy" {
+            obs.energy.unwrap_or(f64::NAN)
+        } else {
+            obs.values.get(metric).copied().unwrap_or(f64::NAN)
+        }
+    }
+
+    pub fn run_optimize(&mut self) {
+        if self.opt_param.is_empty() {
+            return;
+        }
+        let metric = if self.opt_metric.is_empty() {
+            "energy".to_string()
+        } else {
+            self.opt_metric.clone()
+        };
+        let duration = self.opt_duration.clamp(0.001, 30.0);
+        let mut lo = self.opt_min;
+        let mut hi = self.opt_max;
+        let phi = 0.618_033_988_749_895;
+        let mut c = hi - phi * (hi - lo);
+        let mut d = lo + phi * (hi - lo);
+        let mut fc = self.evaluate_point(&self.opt_param, c, duration, &metric);
+        let mut fd = self.evaluate_point(&self.opt_param, d, duration, &metric);
+        let better = |a: f64, b: f64, maximize: bool| {
+            if maximize {
+                a > b
+            } else {
+                a < b
+            }
+        };
+        for _ in 0..24 {
+            if better(fc, fd, self.opt_maximize) {
+                hi = d;
+                d = c;
+                fd = fc;
+                c = hi - phi * (hi - lo);
+                fc = self.evaluate_point(&self.opt_param, c, duration, &metric);
+            } else {
+                lo = c;
+                c = d;
+                fc = fd;
+                d = lo + phi * (hi - lo);
+                fd = self.evaluate_point(&self.opt_param, d, duration, &metric);
+            }
+        }
+        let (x, f) = if better(fc, fd, self.opt_maximize) {
+            (c, fc)
+        } else {
+            (d, fd)
+        };
+        self.opt_result = Some((x, f));
+        self.status = format!("Optimized {} = {x:.6}", self.opt_param);
+    }
+
+    pub fn run_uncertainty(&mut self) {
+        if self.unc_param.is_empty() {
+            return;
+        }
+        let metric = if self.unc_metric.is_empty() {
+            "energy".to_string()
+        } else {
+            self.unc_metric.clone()
+        };
+        let center = self.spec.params.get_or(&self.unc_param, 0.0);
+        let duration = self.unc_duration.clamp(0.001, 30.0);
+        let n = self.unc_samples.clamp(2, 500);
+        let mut rng = sim::Rng::new(self.spec.seed ^ 0x9e37_79b9);
+        let mut values = Vec::new();
+        for _ in 0..n {
+            let value = center + self.unc_sigma * rng.normal();
+            let v = self.evaluate_point(&self.unc_param, value, duration, &metric);
+            if v.is_finite() {
+                values.push(v);
+            }
+        }
+        if values.is_empty() {
+            return;
+        }
+        let mean = values.iter().sum::<f64>() / values.len() as f64;
+        let var = values.iter().map(|v| (v - mean).powi(2)).sum::<f64>()
+            / (values.len().max(2) - 1) as f64;
+        let std = var.sqrt();
+        let min = values.iter().copied().fold(f64::INFINITY, f64::min);
+        let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        self.unc_result = Some((mean, std, min, max));
+        self.status = format!("Monte Carlo: {} samples", values.len());
     }
 
     fn make_model(&self) -> Box<dyn Model> {
@@ -1132,6 +1270,110 @@ fn controls(ui: &mut egui::Ui, sim: &mut Simulation) {
     if ui.button("Save experiment").clicked() {
         sim.export_spec();
     }
+    ui.collapsing("Optimization", |ui| {
+        let defs = current.params;
+        if sim.opt_param.is_empty() {
+            if let Some(def) = defs.first() {
+                sim.opt_param = def.key.to_string();
+                sim.opt_min = def.min;
+                sim.opt_max = def.max;
+            }
+        }
+        ui.horizontal(|ui| {
+            ui.label("parameter");
+            egui::ComboBox::from_id_salt("opt_param")
+                .selected_text(sim.opt_param.clone())
+                .show_ui(ui, |ui| {
+                    for def in defs {
+                        if ui
+                            .selectable_value(&mut sim.opt_param, def.key.to_string(), def.label)
+                            .clicked()
+                        {
+                            sim.opt_min = def.min;
+                            sim.opt_max = def.max;
+                        }
+                    }
+                });
+            ui.checkbox(&mut sim.opt_maximize, "maximize");
+        });
+        ui.horizontal(|ui| {
+            ui.add(egui::DragValue::new(&mut sim.opt_min).speed(0.01).prefix("min "));
+            ui.add(egui::DragValue::new(&mut sim.opt_max).speed(0.01).prefix("max "));
+            ui.add(egui::DragValue::new(&mut sim.opt_duration).speed(0.05).range(0.001..=30.0).prefix("duration "));
+        });
+        let mut keys: Vec<String> = sim.recorder.series_keys().cloned().collect();
+        if keys.is_empty() {
+            keys.push("energy".into());
+        }
+        if sim.opt_metric.is_empty() {
+            sim.opt_metric = keys[0].clone();
+        }
+        ui.horizontal(|ui| {
+            ui.label("metric");
+            egui::ComboBox::from_id_salt("opt_metric")
+                .selected_text(sim.opt_metric.clone())
+                .show_ui(ui, |ui| {
+                    for key in &keys {
+                        ui.selectable_value(&mut sim.opt_metric, key.clone(), key);
+                    }
+                });
+        });
+        if ui.button("Optimize").clicked() {
+            sim.run_optimize();
+        }
+        if let Some((x, f)) = sim.opt_result {
+            ui.monospace(format!("best {:.6} → {:.6e}", x, f));
+        }
+    });
+
+    ui.collapsing("Uncertainty", |ui| {
+        let defs = current.params;
+        if sim.unc_param.is_empty() {
+            if let Some(def) = defs.first() {
+                sim.unc_param = def.key.to_string();
+            }
+        }
+        ui.horizontal(|ui| {
+            ui.label("parameter");
+            egui::ComboBox::from_id_salt("unc_param")
+                .selected_text(sim.unc_param.clone())
+                .show_ui(ui, |ui| {
+                    for def in defs {
+                        ui.selectable_value(&mut sim.unc_param, def.key.to_string(), def.label);
+                    }
+                });
+        });
+        ui.horizontal(|ui| {
+            ui.add(egui::DragValue::new(&mut sim.unc_sigma).speed(0.005).prefix("σ "));
+            ui.add(egui::DragValue::new(&mut sim.unc_samples).range(2..=500).prefix("samples "));
+            ui.add(egui::DragValue::new(&mut sim.unc_duration).speed(0.05).range(0.001..=30.0).prefix("duration "));
+        });
+        let mut keys: Vec<String> = sim.recorder.series_keys().cloned().collect();
+        if keys.is_empty() {
+            keys.push("energy".into());
+        }
+        if sim.unc_metric.is_empty() {
+            sim.unc_metric = keys[0].clone();
+        }
+        ui.horizontal(|ui| {
+            ui.label("metric");
+            egui::ComboBox::from_id_salt("unc_metric")
+                .selected_text(sim.unc_metric.clone())
+                .show_ui(ui, |ui| {
+                    for key in &keys {
+                        ui.selectable_value(&mut sim.unc_metric, key.clone(), key);
+                    }
+                });
+        });
+        if ui.button("Run Monte Carlo").clicked() {
+            sim.run_uncertainty();
+        }
+        if let Some((mean, std, min, max)) = sim.unc_result {
+            ui.monospace(format!("mean {mean:.6e}  σ {std:.6e}"));
+            ui.monospace(format!("range [{min:.4e}, {max:.4e}]"));
+        }
+    });
+
     if ui.button("Copy simulation spec").clicked() {
         if let Ok(json) = serde_json::to_string_pretty(&sim.spec) {
             ui.ctx().copy_text(json);
@@ -1671,5 +1913,31 @@ mod sweep2_tests {
         let map = sim.sweep2_map.as_ref().unwrap();
         assert_eq!(map.values.len(), 9);
         assert!(map.values.iter().all(|v| v.is_finite()));
+    }
+}
+
+#[cfg(test)]
+mod workflow_tests {
+    use super::*;
+
+    #[test]
+    fn optimization_and_uncertainty_produce_results() {
+        let mut sim = Simulation::default();
+        sim.opt_param = "speed".into();
+        sim.opt_min = 5.0;
+        sim.opt_max = 30.0;
+        sim.opt_duration = 1.0;
+        sim.opt_metric = "height".into();
+        sim.opt_maximize = true;
+        sim.run_optimize();
+        assert!(sim.opt_result.unwrap().1.is_finite());
+
+        sim.unc_param = "speed".into();
+        sim.unc_sigma = 1.0;
+        sim.unc_samples = 8;
+        sim.unc_duration = 0.5;
+        sim.unc_metric = "height".into();
+        sim.run_uncertainty();
+        assert!(sim.unc_result.unwrap().0.is_finite());
     }
 }

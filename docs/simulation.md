@@ -50,7 +50,8 @@ Switching models always starts the new model paused.
 - equilibrium/Jacobian/eigenvalue stability analysis for 2D systems
 - timestep convergence studies and observed-order estimation
 - A/B comparison snapshots
-- 1D parameter sweeps and 2D parameter maps
+- 1D parameter sweeps, 2D parameter maps, optimization and Monte Carlo
+  uncertainty propagation
 - saved experiment specs
 - CSV export
 - 2D or 3D projected canvas
@@ -77,6 +78,8 @@ Switching models always starts the new model paused.
 | Nuclear physics | Two-stage radioactive decay chain |
 | Solid mechanics | Euler–Bernoulli cantilever, 2D truss FEM, cantilever modes |
 | Mathematical modelling | Lorenz attractor, arbitrary-dimensional named-state ODE system, six-state quick editor |
+| Plasma physics | Cold electron plasma oscillation |
+| Nuclear physics | Two-stage radioactive decay chain |
 
 ## GPU compute
 

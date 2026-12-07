@@ -53,7 +53,8 @@ The workbench includes:
 - FFT spectrum analysis for recorded series
 - SI dimension and unit primitives
 - reproducible simulation specs, saved experiment files and CSV time-series export
-- A/B comparison snapshots, 1D parameter sweeps and 2D parameter maps
+- A/B comparison snapshots, 1D parameter sweeps, 2D parameter maps, optimization
+  and Monte Carlo uncertainty propagation
 - a custom arbitrary-dimensional ODE editor with named states, time `t` and parameters `a…p`
 
 Model families currently included:
