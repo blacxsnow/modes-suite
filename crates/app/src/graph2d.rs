@@ -50,6 +50,40 @@ fn fmt_tick(v: f32, step: f32) -> String {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Hidden {
+    z: f64,
+    w: f64,
+    q: f64,
+    r: f64,
+}
+
+impl Hidden {
+    fn from_state(state: &State) -> Self {
+        Self {
+            z: state.settings.slice_z as f64,
+            w: state.settings.slice_w as f64,
+            q: state.settings.slice_q as f64,
+            r: state.settings.slice_r as f64,
+        }
+    }
+
+    fn eval(
+        &self,
+        program: &math::Program,
+        x: f64,
+        y: f64,
+        t: f64,
+        params: &[f64; 8],
+    ) -> f64 {
+        math::eval_program_nd(
+            program,
+            &math::vars_at(x, y, self.z, self.w, self.q, self.r, t),
+            params,
+        )
+    }
+}
+
 struct Map {
     rect: Rect,
     xmin: f32,
@@ -272,10 +306,10 @@ fn draw_grid(painter: &Painter, map: &Map, grid: bool, axes: bool) {
     );
 }
 
-fn cond_ok(cond: &math::Condition, x: f64, y: f64, z: f64, params: &[f64; 8]) -> bool {
+fn cond_ok(cond: &math::Condition, x: f64, y: f64, hidden: Hidden, params: &[f64; 8]) -> bool {
     for c in &cond.comparisons {
-        let a = math::eval_program(&c.left, [x, y, z, 0.0], params);
-        let b = math::eval_program(&c.right, [x, y, z, 0.0], params);
+        let a = hidden.eval(&c.left, x, y, 0.0, params);
+        let b = hidden.eval(&c.right, x, y, 0.0, params);
         let ok = match c.op {
             math::Cmp::Lt => a < b,
             math::Cmp::Le => a <= b,
@@ -295,6 +329,7 @@ fn draw_vector_arrows(
     map: &Map,
     source: &str,
     color: Color32,
+    hidden: Hidden,
     params: &[f64; 8],
     density: u32,
     scale: f32,
@@ -310,8 +345,8 @@ fn draw_vector_arrows(
         for i in 0..d {
             let x = map.xmin + (i as f32 + 0.5) * stepx;
             let y = map.ymin + (j as f32 + 0.5) * stepy;
-            let fx = math::eval_program(&f.x, [x as f64, y as f64, 0.0, 0.0], params);
-            let fy = math::eval_program(&f.y, [x as f64, y as f64, 0.0, 0.0], params);
+            let fx = hidden.eval(&f.x, x as f64, y as f64, 0.0, params);
+            let fy = hidden.eval(&f.y, x as f64, y as f64, 0.0, params);
             let mag = (fx * fx + fy * fy).sqrt();
             if !mag.is_finite() || mag < 1e-9 {
                 continue;
@@ -348,6 +383,7 @@ fn draw_parametric_xy(
     color: Color32,
     u: [f32; 2],
     v: [f32; 2],
+    hidden: Hidden,
     params: &[f64; 8],
 ) {
     let Ok(p) = math::compile_parametric(source) else {
@@ -362,8 +398,8 @@ fn draw_parametric_xy(
         for j in 0..=n {
             let tvin = j as f64 / n as f64;
             let vv = v[0] as f64 + tvin * (v[1] - v[0]) as f64;
-            let x = math::eval_program(&p.x, [uu, vv, 0.0, 0.0], params);
-            let y = math::eval_program(&p.y, [uu, vv, 0.0, 0.0], params);
+            let x = hidden.eval(&p.x, uu, vv, 0.0, params);
+            let y = hidden.eval(&p.y, uu, vv, 0.0, params);
             if !x.is_finite() || !y.is_finite() {
                 if run.len() >= 2 {
                     painter.add(egui::Shape::line(std::mem::take(&mut run), stroke));
@@ -385,8 +421,8 @@ fn draw_parametric_xy(
         for i in 0..=n {
             let tu = i as f64 / n as f64;
             let uu = u[0] as f64 + tu * (u[1] - u[0]) as f64;
-            let x = math::eval_program(&p.x, [uu, vv, 0.0, 0.0], params);
-            let y = math::eval_program(&p.y, [uu, vv, 0.0, 0.0], params);
+            let x = hidden.eval(&p.x, uu, vv, 0.0, params);
+            let y = hidden.eval(&p.y, uu, vv, 0.0, params);
             if !x.is_finite() || !y.is_finite() {
                 if run.len() >= 2 {
                     painter.add(egui::Shape::line(std::mem::take(&mut run), stroke));
@@ -409,6 +445,7 @@ fn draw_curve_2d(
     source: &str,
     color: Color32,
     t: [f32; 2],
+    hidden: Hidden,
     params: &[f64; 8],
 ) {
     let kind = match math::classify_2d(source) {
@@ -433,11 +470,11 @@ fn draw_curve_2d(
         let tt = t0 + (t1 - t0) * (i as f64 / (n - 1) as f64);
         let (x, y) = match kind {
             math::Curve2D::Parametric => (
-                math::eval_program(fx.as_ref().unwrap(), [0.0, 0.0, 0.0, tt], params),
-                math::eval_program(fy.as_ref().unwrap(), [0.0, 0.0, 0.0, tt], params),
+                hidden.eval(fx.as_ref().unwrap(), 0.0, 0.0, tt, params),
+                hidden.eval(fy.as_ref().unwrap(), 0.0, 0.0, tt, params),
             ),
             math::Curve2D::Polar => {
-                let r = math::eval_program(fx.as_ref().unwrap(), [0.0, 0.0, 0.0, tt], params);
+                let r = hidden.eval(fx.as_ref().unwrap(), 0.0, 0.0, tt, params);
                 (r * tt.cos(), r * tt.sin())
             }
         };
@@ -476,6 +513,7 @@ fn draw_inequality(
     map: &Map,
     ineq: &math::Inequality,
     color: Color32,
+    hidden: Hidden,
     params: &[f64; 8],
 ) {
     let Ok(lhs) = math::compile_value(&ineq.left) else {
@@ -518,7 +556,7 @@ fn draw_inequality(
         (&lhs, &rhs)
     } else {
         // General implicit region.
-        draw_implicit_region(painter, map, &lhs, &rhs, op, fill, edge_col, params);
+        draw_implicit_region(painter, map, &lhs, &rhs, op, fill, edge_col, hidden, params);
         return;
     };
 
@@ -531,7 +569,7 @@ fn draw_inequality(
         for i in 0..n {
             let tx = i as f64 / (n - 1) as f64;
             let x = map.xmin as f64 + tx * (map.xmax - map.xmin) as f64;
-            let y = math::eval_program(curve, [x, 0.0, 0.0, 0.0], params);
+            let y = hidden.eval(curve, x, 0.0, 0.0, params);
             if !y.is_finite() {
                 prev = None;
                 continue;
@@ -554,7 +592,7 @@ fn draw_inequality(
         for i in 0..n {
             let tx = i as f64 / (n - 1) as f64;
             let x = map.xmin as f64 + tx * (map.xmax - map.xmin) as f64;
-            let y = math::eval_program(curve, [x, 0.0, 0.0, 0.0], params);
+            let y = hidden.eval(curve, x, 0.0, 0.0, params);
             if !y.is_finite() {
                 flush(painter, &mut run, Stroke::new(1.6, edge_col));
                 continue;
@@ -571,7 +609,7 @@ fn draw_inequality(
         for i in 0..n {
             let ty = i as f64 / (n - 1) as f64;
             let y = map.ymin as f64 + ty * (map.ymax - map.ymin) as f64;
-            let x = math::eval_program(curve, [0.0, y, 0.0, 0.0], params);
+            let x = hidden.eval(curve, 0.0, y, 0.0, params);
             if !x.is_finite() {
                 prev = None;
                 continue;
@@ -593,7 +631,7 @@ fn draw_inequality(
         for i in 0..n {
             let ty = i as f64 / (n - 1) as f64;
             let y = map.ymin as f64 + ty * (map.ymax - map.ymin) as f64;
-            let x = math::eval_program(curve, [0.0, y, 0.0, 0.0], params);
+            let x = hidden.eval(curve, 0.0, y, 0.0, params);
             if !x.is_finite() {
                 flush(painter, &mut run, Stroke::new(1.6, edge_col));
                 continue;
@@ -612,14 +650,14 @@ fn draw_implicit_region(
     op: math::Cmp,
     fill: Color32,
     edge_col: Color32,
+    hidden: Hidden,
     params: &[f64; 8],
 ) {
     let cell = 5.0f32;
     let cols = (map.rect.width() / cell).ceil() as usize;
     let rows = (map.rect.height() / cell).ceil() as usize;
     let eval = |x: f64, y: f64| {
-        math::eval_program(lhs, [x, y, 0.0, 0.0], params)
-            - math::eval_program(rhs, [x, y, 0.0, 0.0], params)
+        hidden.eval(lhs, x, y, 0.0, params) - hidden.eval(rhs, x, y, 0.0, params)
     };
     let mut mesh = egui::Mesh::default();
     for j in 0..rows {
@@ -715,6 +753,7 @@ fn draw_implicit_region(
 
 fn draw_curves(painter: &Painter, map: &Map, state: &State) {
     let params: [f64; 8] = state.params;
+    let hidden = Hidden::from_state(state);
     let clip = map.rect.expand(8.0);
 
     let mut exprs = Vec::new();
@@ -726,11 +765,11 @@ fn draw_curves(painter: &Painter, map: &Map, state: &State) {
         let alpha = (e.alpha.clamp(0.0, 1.0) * 255.0) as u8;
         let color = Color32::from_rgba_unmultiplied(e.color[0], e.color[1], e.color[2], alpha);
         if let Some(ineq) = math::split_inequality(&e.source) {
-            draw_inequality(painter, map, &ineq, color, &params);
+            draw_inequality(painter, map, &ineq, color, hidden, &params);
             continue;
         }
         if math::classify_2d(&e.source).is_some() {
-            draw_curve_2d(painter, map, &e.source, color, e.u, &params);
+            draw_curve_2d(painter, map, &e.source, color, e.u, hidden, &params);
             continue;
         }
         let (main, restriction) = math::split_restriction(&e.source);
@@ -739,11 +778,11 @@ fn draw_curves(painter: &Painter, map: &Map, state: &State) {
             .and_then(|r| math::compile_condition(r).ok());
         match classify_source(&e.source) {
             ExprKind::Vector => {
-                draw_vector_arrows(painter, map, &main, color, &params, e.density, e.vscale);
+                draw_vector_arrows(painter, map, &main, color, hidden, &params, e.density, e.vscale);
                 continue;
             }
             ExprKind::Parametric => {
-                draw_parametric_xy(painter, map, &main, color, e.u, e.v, &params);
+                draw_parametric_xy(painter, map, &main, color, e.u, e.v, hidden, &params);
                 continue;
             }
             ExprKind::Surface => {}
@@ -754,9 +793,11 @@ fn draw_curves(painter: &Painter, map: &Map, state: &State) {
         let stroke = Stroke::new(2.0, color);
         // Constant expressions have no zero-set in 2D (e.g. "1" is not a curve).
         if matches!(curve.kind, math::CurveKind::Implicit) {
-            let uses = curve.program.uses;
-            if !uses[0] && !uses[1] && !uses[2] {
-                let v = math::eval_program(&curve.program, [0.0, 0.0, 0.0, 0.0], &params);
+            if curve.program.uses[..math::MAX_VARS]
+                .iter()
+                .all(|used| !used)
+            {
+                let v = hidden.eval(&curve.program, 0.0, 0.0, 0.0, &params);
                 if v.abs() > 1e-9 || v == 0.0 {
                     continue;
                 }
@@ -770,7 +811,7 @@ fn draw_curves(painter: &Painter, map: &Map, state: &State) {
                 for i in 0..n {
                     let t = i as f64 / (n - 1) as f64;
                     let x = map.xmin as f64 + t * (map.xmax - map.xmin) as f64;
-                    let y = math::eval_program(&curve.program, [x, 0.0, 0.0, 0.0], &params);
+                    let y = hidden.eval(&curve.program, x, 0.0, 0.0, &params);
                     let jump = y.is_finite()
                         && prev_y.is_finite()
                         && (y - prev_y).abs() > 2.0 * (map.ymax - map.ymin) as f64;
@@ -781,7 +822,7 @@ fn draw_curves(painter: &Painter, map: &Map, state: &State) {
                     }
                     prev_y = y;
                     if let Some(c) = &cond {
-                        if !cond_ok(c, x, y, 0.0, &params) {
+                        if !cond_ok(c, x, y, hidden, &params) {
                             flush(painter, &mut run, stroke);
                             continue;
                         }
@@ -800,7 +841,7 @@ fn draw_curves(painter: &Painter, map: &Map, state: &State) {
                 for i in 0..n {
                     let t = i as f64 / (n - 1) as f64;
                     let y = map.ymin as f64 + t * (map.ymax - map.ymin) as f64;
-                    let x = math::eval_program(&curve.program, [0.0, y, 0.0, 0.0], &params);
+                    let x = hidden.eval(&curve.program, 0.0, y, 0.0, &params);
                     let jump = x.is_finite()
                         && prev_x.is_finite()
                         && (x - prev_x).abs() > 2.0 * (map.xmax - map.xmin) as f64;
@@ -811,7 +852,7 @@ fn draw_curves(painter: &Painter, map: &Map, state: &State) {
                     }
                     prev_x = x;
                     if let Some(c) = &cond {
-                        if !cond_ok(c, x, y, 0.0, &params) {
+                        if !cond_ok(c, x, y, hidden, &params) {
                             flush(painter, &mut run, stroke);
                             continue;
                         }
@@ -839,7 +880,7 @@ fn draw_curves(painter: &Painter, map: &Map, state: &State) {
                 ] {
                     let x = map.xmin + fx * (map.xmax - map.xmin);
                     let y = map.ymin + fy * (map.ymax - map.ymin);
-                    let v = math::eval_program(&curve.program, [x as f64, y as f64, 0.0, 0.0], &params);
+                    let v = hidden.eval(&curve.program, x as f64, y as f64, 0.0, &params);
                     if !v.is_finite() {
                         continue;
                     }
@@ -867,7 +908,7 @@ fn draw_curves(painter: &Painter, map: &Map, state: &State) {
                         let tx = i as f64 / (n - 1) as f64;
                         let x = map.xmin as f64 + tx * (map.xmax - map.xmin) as f64;
                         values[j * n + i] =
-                            math::eval_program(&curve.program, [x, y, 0.0, 0.0], &params);
+                            hidden.eval(&curve.program, x, y, 0.0, &params);
                     }
                 }
                 let wx = |i: usize| map.xmin + (i as f32 / (n - 1) as f32) * (map.xmax - map.xmin);
@@ -878,7 +919,7 @@ fn draw_curves(painter: &Painter, map: &Map, state: &State) {
                         if let Some(c) = &cond {
                             let mx = 0.5 * (wx(i) + wx(i + 1));
                             let my = 0.5 * (wy(j) + wy(j + 1));
-                            if !cond_ok(c, mx as f64, my as f64, 0.0, &params) {
+                            if !cond_ok(c, mx as f64, my as f64, hidden, &params) {
                                 continue;
                             }
                         }

@@ -61,6 +61,8 @@ pub struct SceneOptions {
     pub subgrid: bool,
     pub ray_steps: u32,
     pub point_size: f32,
+    /// Hidden-dimension slices: w, q, r, pad.
+    pub slice: [f32; 4],
 }
 
 impl Default for SceneOptions {
@@ -76,6 +78,7 @@ impl Default for SceneOptions {
             subgrid: false,
             ray_steps: 128,
             point_size: 0.2,
+            slice: [0.0; 4],
         }
     }
 }
@@ -112,6 +115,7 @@ struct SceneUniform {
     flags: [[f32; 4]; MAX_EXPR],
     count: [u32; 4],
     extra: [f32; 4],
+    slice: [f32; 4],
 }
 
 #[repr(C)]
@@ -122,6 +126,7 @@ struct HeightUniform {
     time: f32,
     pad: [u32; 2],
     params: [f32; 8],
+    slice: [f32; 4],
 }
 
 struct Scene {
@@ -687,8 +692,12 @@ impl Renderer {
         let steps_changed = options.ray_steps != self.options.ray_steps;
         let domain_changed = options.domain != self.options.domain;
         let target_changed = options.render_height != self.options.render_height;
+        let slice_changed = options.slice != self.options.slice;
         let new_domain = options.domain;
         self.options = options;
+        if slice_changed {
+            self.fields_dirty = true;
+        }
         if domain_changed {
             self.camera.dist = new_domain * self.dist_factor;
             self.fields_dirty = true;
@@ -720,9 +729,7 @@ impl Renderer {
                     // A constant implicit expression has no zero-set (e.g. "1"),
                     // so do not raymarch it at all.
                     if c.kind == SurfaceKind::Implicit
-                        && !c.uses[0]
-                        && !c.uses[1]
-                        && !c.uses[2]
+                        && c.uses[..math::MAX_VARS].iter().all(|used| !used)
                     {
                         let v = math::eval_at(&c, 0.0, 0.0, 0.0, 0.0, &[0.0; 8]);
                         if v.abs() > 1e-9 {
@@ -1660,6 +1667,7 @@ fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
                     if self.options.axes { 1 } else { 0 },
                 ],
                 extra: [if self.options.show_cube { 1.0 } else { 0.0 }, s.npoints as f32, self.options.point_size * (d / 10.0), if self.options.subgrid { 1.0 } else { 0.0 }],
+                slice: self.options.slice,
             };
             for i in s.expr_count..MAX_EXPR {
                 u.colors[i] = [0.0, 0.0, 0.0, 1.0];
@@ -1683,6 +1691,7 @@ fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
                     time,
                     pad: [0, 0],
                     params: s.params,
+                    slice: self.options.slice,
                 };
                 self.queue
                     .write_buffer(&s.height_uniform, 0, bytemuck::bytes_of(&hu));

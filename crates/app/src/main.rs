@@ -302,6 +302,21 @@ fn pick_open_path() -> Option<std::path::PathBuf> {
     }
 }
 
+fn arg_f32(flag: &str) -> Option<f32> {
+    let i = std::env::args().position(|a| a == flag)?;
+    let Some(raw) = std::env::args().nth(i + 1) else {
+        eprintln!("modes: {flag} requires a number");
+        std::process::exit(2);
+    };
+    match raw.trim().parse::<f32>() {
+        Ok(value) => Some(value),
+        Err(_) => {
+            eprintln!("modes: invalid {flag} value: {raw}");
+            std::process::exit(2);
+        }
+    }
+}
+
 fn utc_stamp() -> String {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -930,6 +945,27 @@ impl App {
         if self.state.advance_playing_params() {
             self.apply_params();
         }
+        if self.state.settings.slice_w_playing {
+            let limit = self.state.settings.domain.max(1.0);
+            let dir = if self.state.settings.slice_w_dir < 0.0 {
+                -1.0
+            } else {
+                1.0
+            };
+            let mut w = self.state.settings.slice_w + dir * 0.04;
+            if w > limit {
+                w = limit;
+                self.state.settings.slice_w_dir = -1.0;
+            } else if w < -limit {
+                w = -limit;
+                self.state.settings.slice_w_dir = 1.0;
+            }
+            self.state.settings.slice_w = w;
+            let options = self.state.gpu_options();
+            if let Some(graph) = self.graph.as_mut() {
+                graph.set_options(options);
+            }
+        }
     }
 
     fn undo(&mut self) {
@@ -1215,6 +1251,13 @@ impl App {
         }
         if actions.options_dirty {
             self.apply_options();
+            self.save_at = Some(now);
+        }
+        if actions.slice_dirty {
+            let options = self.state.gpu_options();
+            if let Some(graph) = self.graph.as_mut() {
+                graph.set_options(options);
+            }
             self.save_at = Some(now);
         }
         if actions.params_dirty {
@@ -1825,7 +1868,7 @@ fn main() {
     }
     if std::env::args().any(|a| a == "--help" || a == "-h") {
         println!(
-            "modes — offline 3D/2D graphing calculator\n\n             Usage: modes [options]\n\n             Options:\n               --version, -V       print version and exit\n               --benchmark         run the 150-frame benchmark and exit\n               --preset ID         open a bundled preset by id\n               --domain D          override the 3D cube domain\n               --view2d A,B,C,D    override the 2D view (xmin,xmax,ymin,ymax)\n               --screenshot PATH   export the graph area and exit\n\n             Environment:\n               MODES_BACKEND=x11   force XWayland\n               MODES_PRESENT_MODE  mailbox | immediate | fifo | fifo-relaxed\n               MODES_GPU=NAME      choose a Vulkan adapter by name fragment\n               MODES_ALLOW_SOFTWARE=1  allow software adapters (diagnostics only)\n               MODES_FIXED_SCALE   pin the graph render scale\n               MODES_NO_TS=1       disable GPU timestamp queries"
+            "modes — offline 3D/2D graphing calculator\n\n             Usage: modes [options]\n\n             Options:\n               --version, -V       print version and exit\n               --benchmark         run the 150-frame benchmark and exit\n               --preset ID         open a bundled preset by id\n               --domain D          override the 3D cube domain\n               --view2d A,B,C,D    override the 2D view (xmin,xmax,ymin,ymax)\n               --slice-z N         set the 2D z slice\n               --slice-w N         set the w slice (3D and 2D)\n               --slice-q N         set the q slice\n               --slice-r N         set the r slice\n               --screenshot PATH   export the graph area and exit\n\n             Environment:\n               MODES_BACKEND=x11   force XWayland\n               MODES_PRESENT_MODE  mailbox | immediate | fifo | fifo-relaxed\n               MODES_GPU=NAME      choose a Vulkan adapter by name fragment\n               MODES_ALLOW_SOFTWARE=1  allow software adapters (diagnostics only)\n               MODES_FIXED_SCALE   pin the graph render scale\n               MODES_NO_TS=1       disable GPU timestamp queries"
         );
         return;
     }
@@ -1904,6 +1947,18 @@ fn main() {
             ymin: values[2],
             ymax: values[3],
         };
+    }
+    if let Some(value) = arg_f32("--slice-z") {
+        app.state.settings.slice_z = value;
+    }
+    if let Some(value) = arg_f32("--slice-w") {
+        app.state.settings.slice_w = value;
+    }
+    if let Some(value) = arg_f32("--slice-q") {
+        app.state.settings.slice_q = value;
+    }
+    if let Some(value) = arg_f32("--slice-r") {
+        app.state.settings.slice_r = value;
     }
     if let Some(i) = std::env::args().position(|a| a == "--screenshot") {
         let path = std::env::args()

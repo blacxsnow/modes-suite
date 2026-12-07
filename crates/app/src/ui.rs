@@ -47,6 +47,7 @@ pub struct UiActions {
     pub alpha_changed: bool,
     pub points_dirty: bool,
     pub options_dirty: bool,
+    pub slice_dirty: bool,
     pub params_dirty: bool,
     pub reset_view: bool,
     pub export_png: bool,
@@ -74,6 +75,7 @@ impl Default for UiActions {
             alpha_changed: false,
             points_dirty: false,
             options_dirty: false,
+            slice_dirty: false,
             params_dirty: false,
             reset_view: false,
             export_png: false,
@@ -355,6 +357,8 @@ pub fn build(
                             });
                         }
                     }
+
+                    slice_panel(ui, state, actions, mode);
 
                     if *show_keypad {
                         ui.add_space(6.0);
@@ -1022,6 +1026,74 @@ fn format_param_value(value: f64) -> String {
     } else {
         text
     }
+}
+
+fn slice_panel(ui: &mut egui::Ui, state: &mut State, actions: &mut UiActions, mode: Mode) {
+    let hidden: &[usize] = match mode {
+        Mode::Three => &[3, 4, 5], // w, q, r
+        Mode::Two => &[2, 3, 4, 5], // z, w, q, r
+    };
+    if !hidden.iter().any(|i| state.used_slices[*i]) {
+        return;
+    }
+    ui.add_space(6.0);
+    ui.separator();
+    egui::CollapsingHeader::new("Projection slices")
+        .default_open(true)
+        .show(ui, |ui| {
+            ui.weak("Hidden dimensions are held constant.");
+            for &i in hidden {
+                if !state.used_slices[i] {
+                    continue;
+                }
+                let label = math::SPATIAL_VARS[i].name();
+                let mut value = match i {
+                    2 => state.settings.slice_z,
+                    3 => state.settings.slice_w,
+                    4 => state.settings.slice_q,
+                    5 => state.settings.slice_r,
+                    _ => continue,
+                };
+                ui.horizontal(|ui| {
+                    if i == 3 {
+                        let playing = state.settings.slice_w_playing;
+                        if ui
+                            .small_button(if playing { "pause" } else { "play" })
+                            .on_hover_text("Animate the w slice")
+                            .clicked()
+                        {
+                            state.settings.slice_w_playing = !playing;
+                            if state.settings.slice_w_playing {
+                                state.settings.slice_w_dir =
+                                    if value >= 9.99 { -1.0 } else { 1.0 };
+                            }
+                            actions.save = true;
+                        }
+                    }
+                    let changed = ui
+                        .add(
+                            egui::Slider::new(&mut value, -10.0..=10.0)
+                                .text(label)
+                                .clamping(egui::SliderClamping::Never),
+                        )
+                        .changed();
+                    if changed {
+                        match i {
+                            2 => state.settings.slice_z = value,
+                            3 => state.settings.slice_w = value,
+                            4 => state.settings.slice_q = value,
+                            5 => state.settings.slice_r = value,
+                            _ => {}
+                        }
+                        if i == 3 {
+                            state.settings.slice_w_playing = false;
+                        }
+                        actions.slice_dirty = true;
+                        actions.save = true;
+                    }
+                });
+            }
+        });
 }
 
 fn parameter_row(ui: &mut egui::Ui, state: &mut State, i: usize, actions: &mut UiActions) {

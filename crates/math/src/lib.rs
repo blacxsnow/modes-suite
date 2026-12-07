@@ -3,11 +3,24 @@
 
 use std::fmt;
 
+/// Number of independent spatial variables supported by the math core.
+/// `x, y, z, w, q, r` map to slots 0..5. Additional dimensions can be added
+/// here without changing the renderer-facing `Vars` layout.
+pub const MAX_VARS: usize = 6;
+/// `t` is a curve parameter, not a spatial dimension, so it gets its own slot.
+pub const TIME_SLOT: usize = MAX_VARS;
+pub const VAR_SLOTS: usize = MAX_VARS + 1;
+/// Evaluation point: six spatial coordinates followed by the curve time.
+pub type Vars = [f64; VAR_SLOTS];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Var {
     X,
     Y,
     Z,
+    W,
+    Q,
+    R,
     T,
     A,
     B,
@@ -25,6 +38,9 @@ impl Var {
             Var::X => "x",
             Var::Y => "y",
             Var::Z => "z",
+            Var::W => "w",
+            Var::Q => "q",
+            Var::R => "r",
             Var::T => "t",
             Var::A => "a",
             Var::B => "b",
@@ -35,6 +51,23 @@ impl Var {
             Var::N => "n",
             Var::P => "p",
         }
+    }
+
+    /// Index into the spatial part of `Vars`, if this is a spatial dimension.
+    pub fn spatial_index(self) -> Option<usize> {
+        match self {
+            Var::X => Some(0),
+            Var::Y => Some(1),
+            Var::Z => Some(2),
+            Var::W => Some(3),
+            Var::Q => Some(4),
+            Var::R => Some(5),
+            _ => None,
+        }
+    }
+
+    pub fn is_spatial(self) -> bool {
+        self.spatial_index().is_some()
     }
 
     pub fn param_index(self) -> Option<usize> {
@@ -51,6 +84,9 @@ impl Var {
         }
     }
 }
+
+pub const SPATIAL_VARS: [Var; MAX_VARS] =
+    [Var::X, Var::Y, Var::Z, Var::W, Var::Q, Var::R];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Func {
@@ -140,7 +176,8 @@ pub enum Op {
 pub struct Program {
     pub ops: Vec<Op>,
     pub result: usize,
-    pub uses: [bool; 4], // x, y, z, t
+    /// Spatial dimensions 0..MAX_VARS, then `t` at `TIME_SLOT`.
+    pub uses: [bool; VAR_SLOTS],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -167,7 +204,7 @@ pub struct Compiled {
     pub kind: SurfaceKind,
     pub program: Program,
     pub param: Option<(char, f64)>,
-    pub uses: [bool; 4],
+    pub uses: [bool; VAR_SLOTS],
 }
 
 // ---------------------------------------------------------------------------
@@ -343,6 +380,9 @@ fn is_var_letter(c: char) -> Option<Var> {
         'x' => Some(Var::X),
         'y' => Some(Var::Y),
         'z' => Some(Var::Z),
+        'w' => Some(Var::W),
+        'q' => Some(Var::Q),
+        'r' => Some(Var::R),
         't' => Some(Var::T),
         'a' => Some(Var::A),
         'b' => Some(Var::B),
@@ -587,7 +627,7 @@ impl Parser {
 
 struct Builder {
     ops: Vec<Op>,
-    uses: [bool; 4],
+    uses: [bool; VAR_SLOTS],
 }
 
 impl Builder {
@@ -598,12 +638,10 @@ impl Builder {
                 self.ops.len() - 1
             }
             Ast::Var(v) => {
-                match v {
-                    Var::X => self.uses[0] = true,
-                    Var::Y => self.uses[1] = true,
-                    Var::Z => self.uses[2] = true,
-                    Var::T => self.uses[3] = true,
-                    _ => {}
+                if let Some(i) = v.spatial_index() {
+                    self.uses[i] = true;
+                } else if *v == Var::T {
+                    self.uses[TIME_SLOT] = true;
                 }
                 self.ops.push(Op::Var(*v));
                 self.ops.len() - 1
@@ -638,7 +676,7 @@ impl Builder {
 fn compile_ast(ast: &Ast) -> Program {
     let mut b = Builder {
         ops: Vec::new(),
-        uses: [false; 4],
+        uses: [false; VAR_SLOTS],
     };
     let result = b.emit(ast);
     Program {
@@ -713,8 +751,9 @@ pub fn compile(src: &str) -> Result<Compiled, String> {
 
     // Parameter assignment: a = 1.5
     if let (Ast::Var(v), Some(r)) = (&lhs, &rhs) {
-        if v.param_index().is_some() && !ast_contains(r, Var::X) && !ast_contains(r, Var::Y)
-            && !ast_contains(r, Var::Z) && !ast_contains(r, Var::T)
+        if v.param_index().is_some()
+            && !SPATIAL_VARS.iter().any(|axis| ast_contains(r, *axis))
+            && !ast_contains(r, Var::T)
         {
             let program = compile_ast(r);
             let val = eval_program(&program, [0.0; 4], &[0.0; 8]);
@@ -722,11 +761,8 @@ pub fn compile(src: &str) -> Result<Compiled, String> {
                 return Ok(Compiled {
                     kind: SurfaceKind::Implicit,
                     program,
-                    param: Some((
-                        v.name().chars().next().unwrap(),
-                        val,
-                    )),
-                    uses: [false; 4],
+                    param: Some((v.name().chars().next().unwrap(), val)),
+                    uses: [false; VAR_SLOTS],
                 });
             }
         }
@@ -838,21 +874,24 @@ pub fn compile_2d(src: &str) -> Result<Compiled2D, String> {
 // Reference evaluator
 // ---------------------------------------------------------------------------
 
-pub fn eval_program(p: &Program, xyz_t: [f64; 4], params: &[f64; 8]) -> f64 {
+/// Evaluate using the full N-D variable set. `vars[0..MAX_VARS]` are spatial
+/// coordinates and `vars[TIME_SLOT]` is the curve time.
+pub fn eval_program_nd(p: &Program, vars: &Vars, params: &[f64; 8]) -> f64 {
     let mut regs: Vec<f64> = Vec::with_capacity(p.ops.len());
     for op in &p.ops {
         let v = match op {
             Op::Const(n) => *n,
-            Op::Var(v) => match v {
-                Var::X => xyz_t[0],
-                Var::Y => xyz_t[1],
-                Var::Z => xyz_t[2],
-                Var::T => xyz_t[3],
-                other => other
-                    .param_index()
-                    .map(|i| params[i])
-                    .unwrap_or(f64::NAN),
-            },
+            Op::Var(v) => {
+                if let Some(i) = v.spatial_index() {
+                    vars[i]
+                } else if *v == Var::T {
+                    vars[TIME_SLOT]
+                } else {
+                    v.param_index()
+                        .map(|i| params[i])
+                        .unwrap_or(f64::NAN)
+                }
+            }
             Op::Neg(a) => -regs[*a],
             Op::Add(a, b) => regs[*a] + regs[*b],
             Op::Sub(a, b) => regs[*a] - regs[*b],
@@ -891,6 +930,28 @@ pub fn eval_program(p: &Program, xyz_t: [f64; 4], params: &[f64; 8]) -> f64 {
     regs[p.result]
 }
 
+/// Backwards-compatible evaluator for the original `x, y, z, t` signature.
+/// Hidden dimensions default to zero.
+pub fn eval_program(p: &Program, xyz_t: [f64; 4], params: &[f64; 8]) -> f64 {
+    let vars: Vars = [
+        xyz_t[0], xyz_t[1], xyz_t[2], 0.0, 0.0, 0.0, xyz_t[3],
+    ];
+    eval_program_nd(p, &vars, params)
+}
+
+/// Build a full evaluation point from the familiar 3D arguments plus slices.
+pub fn vars_at(
+    x: f64,
+    y: f64,
+    z: f64,
+    w: f64,
+    q: f64,
+    r: f64,
+    t: f64,
+) -> Vars {
+    [x, y, z, w, q, r, t]
+}
+
 pub fn param_names(c: &Compiled) -> Vec<char> {
     let mut out = Vec::new();
     for op in &c.program.ops {
@@ -908,6 +969,11 @@ pub fn param_names(c: &Compiled) -> Vec<char> {
 
 pub fn eval_at(c: &Compiled, x: f64, y: f64, z: f64, t: f64, params: &[f64; 8]) -> f64 {
     eval_program(&c.program, [x, y, z, t], params)
+}
+
+/// Evaluate a compiled expression at a full N-D point.
+pub fn eval_at_nd(c: &Compiled, vars: &Vars, params: &[f64; 8]) -> f64 {
+    eval_program_nd(&c.program, vars, params)
 }
 
 impl fmt::Display for Compiled {
@@ -1277,6 +1343,25 @@ mod advanced_tests {
         assert_eq!(c.comparisons.len(), 2);
         let c = compile_condition("x^2+y^2 < 4 && z > 0").expect("and");
         assert_eq!(c.comparisons.len(), 2);
+    }
+
+    #[test]
+    fn fourth_dimension_slices() {
+        let c = compile("x^2+y^2+z^2+w^2=1").expect("hypersphere");
+        assert!(c.uses[3], "w must be reported as used");
+        assert!(!c.uses[TIME_SLOT], "t must not be reported as used");
+        let at_unit = eval_at_nd(
+            &c,
+            &vars_at(1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            &[0.0; 8],
+        );
+        assert!(at_unit.abs() < 1e-12, "on-sphere value {at_unit}");
+        let sliced = eval_at_nd(
+            &c,
+            &vars_at(0.0, 0.0, 0.0, 0.6, 0.0, 0.0, 0.0),
+            &[0.0; 8],
+        );
+        assert!((sliced + 0.64).abs() < 1e-12, "w slice value {sliced}");
     }
 
     #[test]

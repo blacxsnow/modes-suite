@@ -29,10 +29,11 @@ pub enum Category {
     Polar,
     Inequalities,
     Showcase,
+    Projection,
 }
 
 impl Category {
-    pub const ALL: [Category; 10] = [
+    pub const ALL: [Category; 11] = [
         Category::Surfaces,
         Category::Implicit,
         Category::Parametric,
@@ -43,6 +44,7 @@ impl Category {
         Category::Polar,
         Category::Inequalities,
         Category::Showcase,
+        Category::Projection,
     ];
 
     pub fn label(self) -> &'static str {
@@ -57,6 +59,7 @@ impl Category {
             Category::Polar => "2D polar & parametric",
             Category::Inequalities => "Inequalities",
             Category::Showcase => "Showcase scenes",
+            Category::Projection => "4D projections",
         }
     }
 }
@@ -482,6 +485,24 @@ pub static PRESETS: &[Preset] = &[
             e(r"z=\sin(x)\cos(y)", RED).with_alpha(0.35),
             e(r"(x,y,z)=((2+\cos(u))*\cos(v),(2+\cos(u))*\sin(v),\sin(u))", ORANGE),
         ], PresetView::DEFAULT.domain(5.0)),
+
+    // -------------------------------------------------------------- 4D slices
+    preset!("hypersphere", "Hypersphere slices", Category::Projection, Mode::Three,
+        "A 3-sphere sliced by w. Slide w from -1 to 1 to grow and shrink the sphere.",
+        &["4d", "implicit", "slice"], &[e(r"x^2+y^2+z^2+w^2=1", BLUE)],
+        PresetView::DEFAULT.domain(2.0)),
+    preset!("cross-polytope", "Cross-polytope slices", Category::Projection, Mode::Three,
+        "The 4D analogue of an octahedron, sliced into 3D octahedra.",
+        &["4d", "implicit", "slice"], &[e(r"abs(x)+abs(y)+abs(z)+abs(w)=1", ORANGE)],
+        PresetView::DEFAULT.domain(1.6)),
+    preset!("4d-wave", "4D wave", Category::Projection, Mode::Three,
+        "An explicit surface whose shape depends on the hidden w slice.",
+        &["4d", "surface", "slice"], &[e(r"z=\sin(x)\cos(y)\sin(w)", RED)],
+        PresetView::DEFAULT.domain(5.0)),
+    preset!("hypersphere-2d", "Hypersphere 2D slices", Category::Projection, Mode::Two,
+        "A 3-sphere sliced to a 2D circle; change z and w to see the radius change.",
+        &["4d", "implicit", "slice"], &[e(r"x^2+y^2+z^2+w^2=1", PURPLE)],
+        PresetView::DEFAULT.view2d(View2D { xmin: -1.6, xmax: 1.6, ymin: -1.2, ymax: 1.2 })),
 ];
 
 pub fn find(id: &str) -> Option<&'static Preset> {

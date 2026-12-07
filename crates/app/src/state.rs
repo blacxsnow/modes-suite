@@ -315,6 +315,21 @@ pub struct Settings {
     /// Keep the graph target at full resolution (no adaptive scaling).
     #[serde(default)]
     pub lock_resolution: bool,
+    /// 4D+ slice values. In 3D, x/y/z stay visible and w/q/r are sliced.
+    /// In 2D, z/w/q/r are sliced and x/y stay visible.
+    #[serde(default)]
+    pub slice_z: f32,
+    #[serde(default)]
+    pub slice_w: f32,
+    #[serde(default)]
+    pub slice_q: f32,
+    #[serde(default)]
+    pub slice_r: f32,
+    /// Animate the `w` slice back and forth through the visible domain.
+    #[serde(default)]
+    pub slice_w_playing: bool,
+    #[serde(default = "one")]
+    pub slice_w_dir: f32,
 }
 
 fn yes() -> bool {
@@ -338,6 +353,12 @@ impl Default for Settings {
             axes_2d: true,
             adaptive: true,
             lock_resolution: false,
+            slice_z: 0.0,
+            slice_w: 0.0,
+            slice_q: 0.0,
+            slice_r: 0.0,
+            slice_w_playing: false,
+            slice_w_dir: 1.0,
         }
     }
 }
@@ -368,6 +389,9 @@ pub struct State {
     pub dismissed_params: [bool; 8],
     #[serde(skip)]
     pub scene_ids: Vec<u64>,
+    /// Spatial dimensions referenced by any visible expression (x,y,z,w,q,r).
+    #[serde(skip)]
+    pub used_slices: [bool; math::MAX_VARS],
 }
 
 impl Default for State {
@@ -387,6 +411,7 @@ impl Default for State {
             defined_mask: [false; 8],
             dismissed_params: [false; 8],
             scene_ids: Vec::new(),
+            used_slices: [false; math::MAX_VARS],
         };
         s.add_expr_with("z=\\sin(x)\\cos(y)", PALETTE[0]);
         s.add_expr_with("x^2+y^2+z^2=4", PALETTE[1]);
@@ -532,6 +557,12 @@ impl State {
             subgrid: self.settings.subgrid,
             ray_steps: self.settings.ray_steps,
             point_size: self.settings.point_size,
+            slice: [
+                self.settings.slice_w,
+                self.settings.slice_q,
+                self.settings.slice_r,
+                0.0,
+            ],
         }
     }
 
@@ -546,6 +577,7 @@ impl State {
         self.used_params = [false; 8];
         self.defined_mask = [false; 8];
         self.scene_ids = Vec::new();
+        self.used_slices = [false; math::MAX_VARS];
         let mut exprs: Vec<Expr> = Vec::new();
         self.for_each_expr(|e| exprs.push(e.clone()));
         for e in exprs {
@@ -585,6 +617,7 @@ impl State {
                     for (i, used) in math::program_param_mask(&p).iter().enumerate() {
                         self.used_params[i] |= *used;
                     }
+                    merge_slices(&mut self.used_slices, &p.uses);
                 }
             }
             if let Some(ineq) = math::split_inequality(&main) {
@@ -608,6 +641,9 @@ impl State {
                                 self.used_params[i] |= *used;
                             }
                         }
+                        merge_slices(&mut self.used_slices, &f.x.uses);
+                        merge_slices(&mut self.used_slices, &f.y.uses);
+                        merge_slices(&mut self.used_slices, &f.z.uses);
                         out.vectors.push(gpu::VectorSpec {
                             fx: f.x,
                             fy: f.y,
@@ -631,6 +667,9 @@ impl State {
                                 self.used_params[i] |= *used;
                             }
                         }
+                        merge_slices(&mut self.used_slices, &p.x.uses);
+                        merge_slices(&mut self.used_slices, &p.y.uses);
+                        merge_slices(&mut self.used_slices, &p.z.uses);
                         out.parametric.push(gpu::ParametricSpec {
                             x: p.x,
                             y: p.y,
@@ -656,6 +695,7 @@ impl State {
                                 self.defined_mask[i] = true;
                             }
                         }
+                        merge_slices(&mut self.used_slices, &c.uses);
                         self.scene_ids.push(e.id);
                         out.surfaces.push(ExpressionSpec {
                             source: main,
@@ -684,6 +724,12 @@ impl State {
             }
         });
         out
+    }
+}
+
+fn merge_slices(dst: &mut [bool; math::MAX_VARS], uses: &[bool; math::VAR_SLOTS]) {
+    for (i, used) in uses[..math::MAX_VARS].iter().enumerate() {
+        dst[i] |= *used;
     }
 }
 
@@ -848,6 +894,7 @@ pub fn parse_state(text: &str) -> Option<State> {
     s.defined_mask = [false; 8];
     s.dismissed_params = [false; 8];
     s.scene_ids = Vec::new();
+    s.used_slices = [false; math::MAX_VARS];
     s.sanitize_params();
     Some(s)
 }

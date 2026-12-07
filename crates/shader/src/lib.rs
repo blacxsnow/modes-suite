@@ -9,6 +9,9 @@ fn var_expr(v: Var) -> &'static str {
         Var::X => "p.x",
         Var::Y => "p.y",
         Var::Z => "p.z",
+        Var::W => "u.slice.x",
+        Var::Q => "u.slice.y",
+        Var::R => "u.slice.z",
         Var::T => "time",
         Var::A => "params[0].x",
         Var::B => "params[0].y",
@@ -131,7 +134,7 @@ pub fn emit_expression_functions(exprs: &[Compiled]) -> String {
 /// `field`. `size` is the field resolution.
 pub fn heightfield_shader(exprs: &[Compiled], size: u32, domain: [f32; 4]) -> String {
     let mut s = String::new();
-    s.push_str("struct U {\n  domain: vec4<f32>, // xmin, ymin, xmax, ymax\n  size: u32,\n  time: f32,\n  pad0: u32,\n  pad1: u32,\n  params: array<vec4<f32>, 2>,\n};\n");
+    s.push_str("struct U {\n  domain: vec4<f32>, // xmin, ymin, xmax, ymax\n  size: u32,\n  time: f32,\n  pad0: u32,\n  pad1: u32,\n  params: array<vec4<f32>, 2>,\n  slice: vec4<f32>,   // w, q, r, pad\n};\n");
     s.push_str("@group(0) @binding(0) var<uniform> u: U;\n");
     s.push_str("@group(0) @binding(1) var<storage, read_write> field: array<f32>;\n\n");
     s.push_str(&emit_expression_functions(exprs));
@@ -171,6 +174,7 @@ struct U {
   flags: array<vec4<f32>, 20>,  // x: kind (0 none, 1 explicitZ, 2 explicitY, 3 explicitX, 4 implicit), y: field index, z: hidden
   count: vec4<u32>,    // n expressions, field size, show grid, show axes
   extra: vec4<f32>,    // show cube, opacity, resolution scale, pad
+  slice: vec4<f32>,    // w, q, r, pad
 };
 
 @group(0) @binding(0) var<uniform> u: U;
@@ -741,6 +745,7 @@ mod tests {
         let exprs: Vec<Compiled> = [
             "z=\\sin(x)\\cos(y)",
             "x^2+y^2+z^2=4",
+            "x^2+y^2+z^2+w^2=1",
             "y=x+z",
             "a=1",
         ]
