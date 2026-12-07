@@ -8,14 +8,17 @@ pub mod circuits;
 pub mod control;
 pub mod custom;
 pub mod electromagnetism;
+pub mod doppler;
 pub mod fields;
 pub mod fluids;
 pub mod fem_poisson;
 pub mod flow;
+pub mod heat3d;
 pub mod hamiltonian;
 pub mod frames;
 pub mod geodesic;
 pub mod maxwell;
+pub mod multiphysics;
 pub mod nuclear;
 pub mod nbody_gpu;
 pub mod ising;
@@ -26,6 +29,7 @@ pub mod plasma;
 pub mod poisson;
 pub mod rigid;
 pub mod room;
+pub mod seismic;
 pub mod relativity;
 pub mod relativity_dyn;
 pub mod solids;
@@ -41,8 +45,11 @@ pub fn all_models() -> Vec<Box<dyn Model>> {
         Box::new(hamiltonian::Duffing),
         Box::new(acoustics::AcousticTube),
         Box::new(room::RoomModes),
+        Box::new(doppler::Doppler),
         Box::new(astrophysics::LaneEmden),
         Box::new(biomechanics::MuscleJoint),
+        Box::new(multiphysics::Thermoelastic),
+        Box::new(seismic::Seismic1D),
         Box::new(nuclear::DecayChain),
         Box::new(plasma::PlasmaOscillation),
         Box::new(poisson::Poisson2D),

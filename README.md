@@ -68,7 +68,7 @@ Model families currently included:
 - **Electromagnetism** — charges, field vectors, test-charge motion, series RLC,
   1D FDTD Maxwell
 - **Control** — PID mass–spring and PID pendulum
-- **Thermodynamics** — 2D heat diffusion
+- **Thermodynamics** — 2D and 3D heat diffusion
 - **Fluid mechanics** — potential flow past a cylinder, vortex advection and 2D
   incompressible Navier–Stokes
 - **Statistical mechanics** — Lennard-Jones molecular dynamics and the 2D Ising model
@@ -78,6 +78,8 @@ Model families currently included:
 - **Nuclear physics** — two-stage radioactive decay chain
 - **Astrophysics** — Lane–Emden polytropic stellar structure
 - **Biomechanics** — single-joint muscle stiffness/damping model
+- **Geophysics** — layered seismic wave propagation
+- **Multiphysics** — coupled thermoelastic oscillator
 - **Numerical PDEs** — reusable finite-difference grids, Poisson solver and
   linear triangular FEM
 - **Optics** — thin-lens ray diagram, double-slit diffraction and Gaussian beam

@@ -29,6 +29,8 @@
 - Schwarzschild geodesic orbits, Gaussian beam optics and JSON experiment reports.
 - Reusable finite-difference grid/Poisson solver and 2D linear FEM, room modes,
   Lane–Emden polytrope, muscle–joint biomechanics and parameter fitting.
+- 3D heat diffusion, layered seismic waves, acoustics Doppler shift and a
+  coupled thermoelastic multiphysics model.
 - ND graphing: `x y z w q r` spatial variables, slice controls,
   shadow projection, 4D parametric rotation/perspective and N-D visible axes.
 - Arbitrary-dimensional named-state ODE authoring.

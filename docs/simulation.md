@@ -68,7 +68,7 @@ Switching models always starts the new model paused.
 | Waves | 1D string, 2D wave equation, driven acoustic tube, room modes |
 | Electromagnetism | Dipole field with a moving test charge, series RLC, 1D FDTD Maxwell |
 | Control systems | PID mass–spring, PID pendulum |
-| Thermodynamics | 2D heat equation |
+| Thermodynamics | 2D and 3D heat equation |
 | Fluid mechanics | Potential flow past a cylinder, vortex dye advection, 2D incompressible Navier–Stokes |
 | Statistical mechanics | 2D Lennard-Jones molecular dynamics, 2D Ising Monte Carlo |
 | Quantum mechanics | Infinite square well, 1D wave packet, 2D Schrödinger dynamics |
@@ -77,12 +77,16 @@ Switching models always starts the new model paused.
 | Plasma physics | Cold electron plasma oscillation |
 | Astrophysics | Lane–Emden polytropic stellar structure |
 | Biomechanics | Single-joint muscle stiffness/damping model |
+| Geophysics | Layered seismic wave propagation |
+| Multiphysics | Coupled thermoelastic oscillator |
 | Nuclear physics | Two-stage radioactive decay chain |
 | Solid mechanics | Euler–Bernoulli cantilever, 2D truss FEM, cantilever modes |
 | Mathematical modelling | Lorenz attractor, arbitrary-dimensional named-state ODE system, six-state quick editor, 2D Poisson solver and FEM Poisson |
 | Plasma physics | Cold electron plasma oscillation |
 | Astrophysics | Lane–Emden polytropic stellar structure |
 | Biomechanics | Single-joint muscle stiffness/damping model |
+| Geophysics | Layered seismic wave propagation |
+| Multiphysics | Coupled thermoelastic oscillator |
 | Nuclear physics | Two-stage radioactive decay chain |
 
 ## GPU compute

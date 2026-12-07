@@ -817,6 +817,8 @@ fn suggested_record_stride(id: &str) -> u64 {
         || id.starts_with("statmech.")
         || id == "mechanics.nbody_gpu"
         || id.starts_with("acoustics.")
+        || id == "thermo.heat3d"
+        || id.starts_with("geophysics.")
     {
         20
     } else {
@@ -838,6 +840,12 @@ fn suggested_dt(id: &str) -> f64 {
     } else if id.starts_with("nuclear.") {
         0.01
     } else if id.starts_with("plasma.") {
+        0.005
+    } else if id == "thermo.heat3d" {
+        0.005
+    } else if id.starts_with("geophysics.") {
+        0.001
+    } else if id.starts_with("multiphysics.") {
         0.005
     } else if id == "mechanics.nbody_gpu" {
         0.0005
