@@ -99,6 +99,42 @@ pub const SECTIONS: &[Section] = &[
         ],
     },
     Section {
+        title: "4D and N-D projection",
+        blurb: "Use x, y, z, w, q, r as spatial dimensions. In 3D, w/q/r are held at the Projection slices in the sidebar; in 2D, z/w/q/r are sliced. 4D+ parametric surfaces can project with rotation or visible-axis selection.",
+        examples: &[
+            Example {
+                source: "x^2 + y^2 + z^2 + w^2 = 1",
+                note: "Hypersphere slice; animate w in Projection slices.",
+                kind: Kind::Surface,
+                mode: S3D,
+            },
+            Example {
+                source: "abs(x) + abs(y) + abs(z) + abs(w) = 1",
+                note: "4D cross-polytope; slices are octahedra.",
+                kind: Kind::Surface,
+                mode: S3D,
+            },
+            Example {
+                source: "(x,y,z,w) = ((3+cos(v))cos(u), (3+cos(v))sin(u), sin(v)cos(u), sin(v)sin(u))",
+                note: "4D torus; use the 4D rotation sliders.",
+                kind: Kind::Parametric,
+                mode: S3D,
+            },
+            Example {
+                source: "x^2 + y^2 + z^2 + w^2 + q^2 + r^2 = 1",
+                note: "6D hypersphere; w, q and r get slice sliders.",
+                kind: Kind::Surface,
+                mode: S3D,
+            },
+            Example {
+                source: "(x,y,z,w,q,r) = (cos(u), sin(u), cos(v), sin(v), sin(u+v), cos(u-v))",
+                note: "6D parametric surface; choose visible axes in Projection slices.",
+                kind: Kind::Parametric,
+                mode: S3D,
+            },
+        ],
+    },
+    Section {
         title: "Vector fields",
         blurb: "field = (Fx, Fy, Fz). Density (2…12 per axis) and arrow scale are edited under the row.",
         examples: &[

@@ -10,6 +10,9 @@
 - Live typeset expression previews.
 - Preset library with complete 2D/3D scenes.
 - Benchmark with CPU and GPU pass timestamps, diagnostics and PNG export.
-- Reproducible preset screenshots with `--preset`, `--domain` and `--view2d`.
+- 4D/N-D projection: `x y z w q r` spatial variables, slice controls,
+  shadow projection, 4D parametric rotation/perspective and N-D visible axes.
+- Reproducible preset screenshots with `--preset`, `--domain`, `--view2d`,
+  `--slice-w`, `--rot4`, `--axes3` and `--shadow`.
 - Vulkan adapter selection with hardware/software policy and `MODES_GPU`
   override.

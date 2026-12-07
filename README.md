@@ -7,7 +7,25 @@ winit + egui. Everything runs offline on the GPU through Vulkan.
 ![Modes preset gallery](docs/screenshot.png)
 
 Bundled presets cover 3D surfaces and parametric meshes, implicit surfaces,
-vector fields, 2D functions, polar curves, and shaded inequalities.
+vector fields, 2D functions, polar curves, shaded inequalities, and 4D/N-D
+projection scenes.
+
+## 4D / N-D projection
+
+The math core accepts six spatial dimensions — `x y z w q r` — and projects
+them into the existing 3D and 2D views:
+
+- **Slices** hold hidden dimensions constant. In 3D, `w q r` get sliders; in
+  2D, `z w q r` get sliders. The `w` slice can animate.
+- **Shadow projection** renders the full 4D implicit solution set by minimizing
+  `|F|` over the hidden `w` range, instead of taking a single slice.
+- **4D parametric surfaces** rotate in the `xw`, `yw` and `zw` planes and project
+  into 3D with perspective; colour encodes the fourth coordinate.
+- **N-D parametric surfaces** can use any three of `x y z w q r` as visible axes.
+- Presets include hypersphere slices, cross-polytopes, 4D tori, Klein bottles,
+  5D/6D hyperspheres and 6D parametric surfaces.
+
+![Projection gallery](docs/projection.png)
 
 ## Quick start
 
@@ -44,6 +62,10 @@ modes --benchmark                              # 150-frame benchmark, prints and
 modes --preset gyroid                          # open a bundled preset by id
 modes --preset rose-5 --view2d -1.5,1.5,-1.2,1.2  # override the 2D view
 modes --preset gyroid --domain 4.0             # override the 3D cube domain
+modes --preset hypersphere --slice-w 0.6       # set the 4D w slice
+modes --preset hypersphere --shadow            # project the full 4D solution set
+modes --preset 4d-torus --rot4 35,60,20        # 4D rotation in degrees
+modes --preset 6d-surface --axes3 0,3,4        # visible axes x, w, q
 modes --screenshot graph.png                   # export the graph area and exit
 ```
 
@@ -52,6 +74,12 @@ modes --screenshot graph.png                   # export the graph area and exit
 - Explicit surfaces `z = f(x, y)` from a cached GPU heightfield.
 - Implicit surfaces `f(x, y, z) = 0` raymarched on the GPU.
 - Parametric surfaces `(x, y, z) = (f(u, v), g(u, v), h(u, v))` with u/v ranges.
+- 4D/N-D slices: equations may use `x y z w q r`; hidden dimensions are exposed
+  as sliders, with `w` animation in 3D and 2D.
+- Shadow projection of 4D implicit equations (`min |F|` over the hidden range).
+- 4D parametric surfaces `(x,y,z,w)(u,v)` with XW/YW/ZW rotation, perspective
+  projection and `w` colour encoding.
+- N-D parametric surfaces with selectable visible axes.
 - Vector fields `field = (Fx, Fy, Fz)` with configurable arrow density and scale.
 - Restrictions `z = \sin(x)\cos(y)\{-2 < x < 2\}` on surfaces and 2D curves.
 - Per-expression colour, opacity and visibility.
@@ -92,6 +120,12 @@ field = (-y, x, 0)                     rotation field
 a = 2                                  parameter + slider
 z = a sin(x)cos(y)                     surface using a parameter
 z = sin(x)cos(y)\{-2 < x < 2\}         restricted surface
+
+x^2 + y^2 + z^2 + w^2 = 1            4D hypersphere slices
+abs(x)+abs(y)+abs(z)+abs(w) = 1       4D cross-polytope slices
+(x,y,z,w) = (cos(u), sin(u), cos(v), sin(v))   4D torus, rotated
+x^2+y^2+z^2+w^2+q^2+r^2 = 1          6D hypersphere slices
+(x,y,z,w,q,r) = (cos(u),sin(u),cos(v),sin(v),sin(u+v),cos(u-v))  6D surface
 
 y = sin(x)                             explicit 2D curve
 x = y^2 - 2                            2D curve, x as a function of y

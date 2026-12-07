@@ -123,6 +123,28 @@ startup and shown live under **Tools → Diagnostics**.
 * **Timestamps** — Vulkan query sets measure the mesh and scene passes; the
   readback is busy-guarded. `MODES_NO_TS=1` disables the feature.
 
+## 4D and N-D projection
+
+* **Variables** — spatial dimensions are `x, y, z, w, q, r`; `t` remains the
+  curve parameter. `Program` tracks all spatial uses plus time, and the Rust
+  evaluator takes a full `Vars` point while keeping the old `x,y,z,t` wrapper.
+* **Slices** — in 3D, `x,y,z` are visible and `w,q,r` are uniforms
+  (`u.slice`); in 2D, `x,y` are visible and `z,w,q,r` are held from settings.
+  Slice changes mark the heightfield dirty; slice animation updates `w` and the
+  scene uniform without recompiling shaders.
+* **Shadow projection** — expressions marked `shadow` generate a
+  min-over-`w` wrapper in WGSL (`e{i}_shadow`) and raymarch
+  `min_w |F(x,y,z,w)| - ε = 0`. 2D shadow regions use a coarse sample plus a
+  ternary refinement along `w`.
+* **4D parametric projection** — `compile_parametric` accepts 3–6 components.
+  `w` is rotated in the XW/YW/ZW planes and perspective-projected to 3D;
+  colour is interpolated by `w`. For 5D/6D surfaces, `axes3` selects which
+  three coordinates become visible and the highest hidden coordinate drives the
+  colour.
+* **Presets/CLI** — the preset library has a *4D projections* category.
+  `--slice-w`, `--slice-z`, `--rot4`, `--axes3` and `--shadow` make the
+  projection scenes reproducible for screenshots.
+
 ## Using the app
 
 ```bash

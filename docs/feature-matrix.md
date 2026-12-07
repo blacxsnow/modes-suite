@@ -10,6 +10,10 @@ Modes is the native Rust + wgpu desktop app in `crates/app`.
 | Explicit `x = f(y, z)` / `y = f(x, z)` | ~ treated as raymarched implicit |
 | Implicit `f(x, y, z) = 0` | ✓ raymarch |
 | Parametric surfaces `(x,y,z)(u,v)` | ✓ mesh pass, u/v ranges |
+| 4D/N-D implicit variables `x y z w q r` | ✓ slice controls for hidden dimensions |
+| 4D shadow projection | ✓ min-over-w raymarch; 2D filled projection |
+| 4D parametric surfaces `(x,y,z,w)(u,v)` | ✓ XW/YW/ZW rotation + perspective |
+| N-D parametric axis selection | ✓ any three of `x y z w q r` |
 | Vector fields | ✓ 3D/2D arrows, density 2–12 |
 | 3D points / tables | ✓ table editor → point cloud |
 | 2D graphing | ✓ |
