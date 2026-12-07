@@ -11,7 +11,9 @@
 - Preset library with complete 2D/3D scenes.
 - Benchmark with CPU and GPU pass timestamps, diagnostics and PNG export.
 - Simulation workbench with ODE/PDE models, RK4/Euler/RK45 solvers, custom ODEs,
-  live canvas, plots and diagnostics.
+  live 2D/3D canvas, plots, diagnostics, A/B snapshots, sweeps and CSV export.
+- 2D incompressible flow, 1D FDTD Maxwell, 2D Schrödinger dynamics, truss FEM,
+  cantilever modes and a Lorenz attractor.
 - ND graphing: `x y z w q r` spatial variables, slice controls,
   shadow projection, 4D parametric rotation/perspective and N-D visible axes.
 - Reproducible preset screenshots with `--preset`, `--domain`, `--view2d`,

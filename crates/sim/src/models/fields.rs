@@ -488,6 +488,17 @@ mod tests {
     }
 
     #[test]
+    fn quantum2d_norm_is_conserved() {
+        let model = Quantum2D;
+        let p = Params::new();
+        let y0 = model.initial(&p);
+        let n0 = model.observables(0.0, &y0, &p).values["norm"];
+        let (y, t) = integrate(&model, &p, 0.002, 0.0001);
+        let n1 = model.observables(t, &y, &p).values["norm"];
+        assert!((n1 - n0).abs() < 1e-3, "2D norm drift {}", (n1 - n0).abs());
+    }
+
+    #[test]
     fn quantum_norm_is_conserved() {
         let model = Quantum1D;
         let p = Params::new();
@@ -496,5 +507,115 @@ mod tests {
         let (y, t) = integrate(&model, &p, 0.002, 0.00005);
         let n1 = model.observables(t, &y, &p).values["norm"];
         assert!((n1 - n0).abs() < 1e-4, "norm drift {}", (n1 - n0).abs());
+    }
+}
+
+/// Two-dimensional time-dependent Schrödinger equation in a harmonic trap.
+pub struct Quantum2D;
+
+const QUANTUM2_N: usize = 36;
+
+const QUANTUM2_PARAMS: &[ParamDef] = &[
+    ParamDef::new("trap", "trap strength", 4.0, 0.0, 20.0, 0.1, ""),
+    ParamDef::new("k0", "initial momentum", 8.0, 0.0, 30.0, 0.5, "1/m"),
+    ParamDef::new("sigma", "packet width", 0.12, 0.04, 0.3, 0.005, "m"),
+];
+
+impl Model for Quantum2D {
+    fn info(&self) -> ModelInfo {
+        ModelInfo {
+            id: "quantum.schrodinger2d",
+            name: "Quantum 2D packet",
+            category: "Quantum mechanics",
+            description: "2D time-dependent Schrödinger equation in a harmonic trap.",
+            state_names: &["real ψ", "imag ψ"],
+            params: QUANTUM2_PARAMS,
+        }
+    }
+
+    fn initial(&self, p: &Params) -> Vec<f64> {
+        let n = QUANTUM2_N;
+        let sigma = p.get_or("sigma", 0.12).max(1e-3);
+        let k0 = p.get_or("k0", 8.0);
+        let mut y = vec![0.0; n * n * 2];
+        let mut norm = 0.0;
+        for j in 0..n {
+            let yv = -1.0 + 2.0 * j as f64 / (n - 1) as f64;
+            for i in 0..n {
+                let x = -1.0 + 2.0 * i as f64 / (n - 1) as f64;
+                let k = grid_index(i, j, n);
+                let env = (-((x + 0.35).powi(2) + yv * yv) / (2.0 * sigma * sigma)).exp();
+                let phase = k0 * x;
+                y[k] = env * phase.cos();
+                y[n * n + k] = env * phase.sin();
+                norm += env * env;
+            }
+        }
+        norm = (norm * 4.0 / ((n - 1) * (n - 1)) as f64).sqrt().max(1e-12);
+        for v in &mut y {
+            *v /= norm;
+        }
+        y
+    }
+
+    fn derivative(&self, _t: f64, y: &[f64], p: &Params, dy: &mut [f64]) {
+        let n = QUANTUM2_N;
+        let n2 = n * n;
+        let dx = 2.0 / (n - 1) as f64;
+        let trap = p.get_or("trap", 4.0);
+        dy.fill(0.0);
+        for j in 1..n - 1 {
+            let yv = -1.0 + 2.0 * j as f64 / (n - 1) as f64;
+            for i in 1..n - 1 {
+                let x = -1.0 + 2.0 * i as f64 / (n - 1) as f64;
+                let k = grid_index(i, j, n);
+                let v = 0.5 * trap * (x * x + yv * yv);
+                let lap_r =
+                    (y[k - 1] - 2.0 * y[k] + y[k + 1] + y[k - n] - 2.0 * y[k] + y[k + n])
+                        / (dx * dx);
+                let lap_i = (y[n2 + k - 1] - 2.0 * y[n2 + k]
+                    + y[n2 + k + 1]
+                    + y[n2 + k - n]
+                    - 2.0 * y[n2 + k]
+                    + y[n2 + k + n])
+                    / (dx * dx);
+                let hr = -0.5 * lap_r + v * y[k];
+                let hi = -0.5 * lap_i + v * y[n2 + k];
+                dy[k] = hi;
+                dy[n2 + k] = -hr;
+            }
+        }
+    }
+
+    fn observables(&self, _t: f64, y: &[f64], _p: &Params) -> Observables {
+        let n = QUANTUM2_N;
+        let n2 = n * n;
+        let dx = 2.0 / (n - 1) as f64;
+        let mut norm = 0.0;
+        let mut maxp = 0.0_f64;
+        for k in 0..n2 {
+            let p = y[k] * y[k] + y[n2 + k] * y[n2 + k];
+            norm += p * dx * dx;
+            maxp = maxp.max(p);
+        }
+        let mut obs = Observables::default();
+        obs.set("norm", norm);
+        obs.set("max_probability", maxp);
+        obs
+    }
+
+    fn render(&self, _t: f64, y: &[f64], _p: &Params) -> Frame {
+        let n = QUANTUM2_N;
+        let n2 = n * n;
+        let mut values = vec![0.0; n2];
+        for k in 0..n2 {
+            values[k] = y[k] * y[k] + y[n2 + k] * y[n2 + k];
+        }
+        let mut f = Frame::default();
+        let mut field = field_from_grid(&values, n, 1.0);
+        field.palette = Palette::Viridis;
+        f.field(field);
+        f.bounds = Some(([-1.05, -1.05, -1.0], [1.05, 1.05, 1.0]));
+        f
     }
 }

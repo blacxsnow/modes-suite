@@ -43,6 +43,10 @@ The workbench is opened from **Tools → Simulation workbench…**.
 - time-series plot selection
 - diagnostics: time, steps, step cost, energy drift, momentum and model-specific
   observables
+- A/B comparison snapshots
+- parameter sweeps
+- CSV export
+- 2D or 3D projected canvas
 - custom six-state ODE editor
 
 ## Models
@@ -52,16 +56,16 @@ The workbench is opened from **Tools → Simulation workbench…**.
 | Classical mechanics | Projectile, mass–spring–damper, simple pendulum, coupled oscillators, double pendulum, three-body gravity |
 | Celestial mechanics | Three-body figure-eight orbit |
 | Waves | 1D string, 2D wave equation |
-| Electromagnetism | Dipole field with a moving test charge |
+| Electromagnetism | Dipole field with a moving test charge, 1D FDTD Maxwell |
 | Control systems | PID mass–spring, PID pendulum |
 | Thermodynamics | 2D heat equation |
-| Fluid mechanics | Vortex dye advection |
+| Fluid mechanics | Vortex dye advection, 2D incompressible Navier–Stokes |
 | Statistical mechanics | 2D Lennard-Jones molecular dynamics |
-| Quantum mechanics | 1D Schrödinger equation with a barrier |
+| Quantum mechanics | 1D wave packet, 2D Schrödinger dynamics |
 | Optics | Thin-lens ray diagram |
 | Relativity | Minkowski light cone and boosted observer |
-| Solid mechanics | Euler–Bernoulli cantilever |
-| Mathematical modelling | Custom ODE system |
+| Solid mechanics | Euler–Bernoulli cantilever, 2D truss FEM, cantilever modes |
+| Mathematical modelling | Lorenz attractor, custom ODE system |
 
 ## Testing
 

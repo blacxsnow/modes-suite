@@ -213,6 +213,18 @@ pub trait Model: Send + Sync {
 
     fn derivative(&self, t: f64, y: &[f64], params: &Params, dy: &mut [f64]);
 
+    /// Advance one step. Models that need operator splitting or semi-Lagrangian
+    /// updates can override this; the default is the configured ODE solver.
+    fn step(
+        &self,
+        t: f64,
+        y: &mut [f64],
+        params: &Params,
+        cfg: &crate::solver::SolverConfig,
+    ) -> f64 {
+        crate::solver::step(self, t, y, params, cfg)
+    }
+
     fn observables(&self, _t: f64, y: &[f64], params: &Params) -> Observables {
         let _ = (y, params);
         Observables::default()

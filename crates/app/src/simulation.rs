@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 
 use egui::{Color32, FontId, Pos2, Rect, Stroke};
 use sim::{
-    step, Field2D, Frame, Model, ModelInfo, Observables, Palette, Recorder, SimulationPreset,
+    Field2D, Frame, Model, ModelInfo, Observables, Palette, Recorder, SimulationPreset,
     SimulationSpec, SolverKind,
 };
 
@@ -29,6 +29,19 @@ pub struct Simulation {
     pub trail: VecDeque<[f64; 3]>,
     pub plot_key: String,
     pub status: String,
+    pub view3d: bool,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub ghost: Option<Frame>,
+    pub snapshot: Option<(f64, Vec<f64>)>,
+    pub csv_status: Option<String>,
+    pub sweep_param: String,
+    pub sweep_metric: String,
+    pub sweep_min: f64,
+    pub sweep_max: f64,
+    pub sweep_steps: u32,
+    pub sweep_duration: f64,
+    pub sweep_results: Vec<(f64, f64)>,
 }
 
 impl Default for Simulation {
@@ -59,6 +72,19 @@ impl Default for Simulation {
             trail: VecDeque::new(),
             plot_key: "energy".into(),
             status: "Ready".into(),
+            view3d: false,
+            yaw: 0.65,
+            pitch: 0.35,
+            ghost: None,
+            snapshot: None,
+            csv_status: None,
+            sweep_param: String::new(),
+            sweep_metric: "energy".into(),
+            sweep_min: 0.0,
+            sweep_max: 2.0,
+            sweep_steps: 10,
+            sweep_duration: 2.0,
+            sweep_results: Vec::new(),
         }
     }
 }
@@ -132,8 +158,7 @@ impl Simulation {
 
     pub fn step_once(&mut self) -> f64 {
         let started = std::time::Instant::now();
-        let h = step(
-            self.model.as_ref(),
+        let h = self.model.step(
             self.time,
             &mut self.state,
             &self.spec.params,
@@ -182,6 +207,128 @@ impl Simulation {
         if guard >= 2000 {
             self.status = "Simulation is behind real time".into();
         }
+    }
+
+    pub fn save_ghost(&mut self) {
+        self.ghost = Some(self.frame());
+        self.snapshot = Some((self.time, self.state.clone()));
+        self.status = "Saved comparison A".into();
+    }
+
+    pub fn load_ghost(&mut self) {
+        let Some((time, state)) = self.snapshot.clone() else {
+            return;
+        };
+        self.running = false;
+        self.time = time;
+        self.state = state;
+        self.accumulator = 0.0;
+        self.recorder.clear();
+        let obs = self.observables();
+        self.recorder.record(self.time, &obs);
+        self.recorder.record_state(&self.state);
+        self.status = "Loaded comparison A".into();
+    }
+
+    pub fn export_csv(&mut self) {
+        let base = std::env::var_os("XDG_DATA_HOME")
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share"))
+            })
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
+        let dir = base.join("modes-native").join("simulations");
+        if let Err(err) = std::fs::create_dir_all(&dir) {
+            self.csv_status = Some(format!("Cannot create {}: {err}", dir.display()));
+            return;
+        }
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let path = dir.join(format!("{}-{stamp}.csv", self.info().id.replace('.', "-")));
+        let keys: Vec<String> = self.recorder.series_keys().cloned().collect();
+        let mut text = String::from("time");
+        for key in &keys {
+            text.push(',');
+            text.push_str(key);
+        }
+        text.push('\n');
+        let times = self.recorder.times();
+        for (row, t) in times.iter().enumerate() {
+            text.push_str(&format!("{t:.10}"));
+            for key in &keys {
+                let value = self
+                    .recorder
+                    .series(key)
+                    .and_then(|v| v.get(row))
+                    .copied()
+                    .unwrap_or(f64::NAN);
+                text.push_str(&format!(",{value:.10}"));
+            }
+            text.push('\n');
+        }
+        match std::fs::write(&path, text) {
+            Ok(()) => self.csv_status = Some(format!("Saved {}", path.display())),
+            Err(err) => self.csv_status = Some(format!("CSV failed: {err}")),
+        }
+    }
+
+    fn make_model(&self) -> Box<dyn Model> {
+        if self.info().id == "custom.ode" {
+            return Box::new(self.custom.clone());
+        }
+        sim::models::find_model(self.info().id)
+            .unwrap_or_else(|| sim::models::all_models().remove(0))
+    }
+
+    pub fn run_sweep(&mut self) {
+        let key = self.sweep_param.clone();
+        if key.is_empty() {
+            return;
+        }
+        let metric = self.sweep_metric.clone();
+        let base = self.spec.params.clone();
+        let solver = self.spec.solver;
+        let steps = self.sweep_steps.clamp(1, 200);
+        let duration = self.sweep_duration.clamp(0.001, 60.0);
+        let min = self.sweep_min;
+        let max = self.sweep_max;
+        let mut results = Vec::new();
+        for i in 0..=steps {
+            let t = i as f64 / steps as f64;
+            let value = min + (max - min) * t;
+            let mut p = base.clone();
+            p.set(&key, value);
+            let model = self.make_model();
+            let mut y = model.initial(&p);
+            let mut time = 0.0;
+            let mut n = 0u32;
+            while time < duration && n < 200_000 {
+                let h = model.step(time, &mut y, &p, &solver);
+                if !h.is_finite() || h <= 0.0 {
+                    break;
+                }
+                time += h;
+                n += 1;
+            }
+            let mut obs = model.observables(time, &y, &p);
+            let names = model.info().state_names;
+            for (j, state) in y.iter().enumerate() {
+                let name = names.get(j).copied().unwrap_or("state");
+                if !obs.values.contains_key(name) {
+                    obs.set(name, *state);
+                }
+            }
+            let result = if metric == "energy" {
+                obs.energy.unwrap_or(f64::NAN)
+            } else {
+                obs.values.get(&metric).copied().unwrap_or(f64::NAN)
+            };
+            results.push((value, result));
+        }
+        self.sweep_results = results;
+        self.status = format!("Swept {key} over {} points", steps + 1);
     }
 
     fn push_trail(&mut self) {
@@ -288,10 +435,34 @@ fn top_bar(ui: &mut egui::Ui, sim: &mut Simulation) {
         ui.label("speed");
         ui.add(egui::Slider::new(&mut sim.speed, 0.05..=8.0).logarithmic(true));
         ui.separator();
+        if ui.button("Save A").on_hover_text("Save the current state as comparison A").clicked() {
+            sim.save_ghost();
+        }
+        if ui.button("Load A").on_hover_text("Restore comparison A").clicked() {
+            sim.load_ghost();
+        }
+        if ui.button("Clear A").clicked() {
+            sim.ghost = None;
+            sim.snapshot = None;
+        }
+        if ui.button("CSV").on_hover_text("Export recorded time series").clicked() {
+            sim.export_csv();
+        }
+        ui.separator();
+        ui.checkbox(&mut sim.view3d, "3D");
+        if sim.view3d {
+            ui.add(egui::Slider::new(&mut sim.yaw, -3.14..=3.14).text("yaw"));
+            ui.add(egui::Slider::new(&mut sim.pitch, -1.5..=1.5).text("pitch"));
+        }
+        ui.separator();
         ui.monospace(format!("t = {:.4}", sim.time));
         ui.monospace(format!("{} steps", sim.steps));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.weak(&sim.status);
+            if let Some(msg) = &sim.csv_status {
+                ui.weak(msg);
+            } else {
+                ui.weak(&sim.status);
+            }
         });
     });
 }
@@ -451,11 +622,112 @@ fn controls(ui: &mut egui::Ui, sim: &mut Simulation) {
         }
     });
 
+    ui.collapsing("Parameter sweep", |ui| {
+        let defs = current.params;
+        if sim.sweep_param.is_empty() {
+            if let Some(def) = defs.first() {
+                sim.sweep_param = def.key.to_string();
+                sim.sweep_min = def.min;
+                sim.sweep_max = def.max;
+            }
+        }
+        ui.horizontal(|ui| {
+            ui.label("parameter");
+            egui::ComboBox::from_id_salt("sweep_param")
+                .selected_text(if sim.sweep_param.is_empty() {
+                    "—".to_string()
+                } else {
+                    sim.sweep_param.clone()
+                })
+                .show_ui(ui, |ui| {
+                    for def in defs {
+                        if ui
+                            .selectable_value(
+                                &mut sim.sweep_param,
+                                def.key.to_string(),
+                                def.label,
+                            )
+                            .clicked()
+                        {
+                            sim.sweep_min = def.min;
+                            sim.sweep_max = def.max;
+                        }
+                    }
+                });
+        });
+        let mut keys: Vec<String> = sim.recorder.series_keys().cloned().collect();
+        if keys.is_empty() {
+            keys.push("energy".into());
+        }
+        if sim.sweep_metric.is_empty() {
+            sim.sweep_metric = keys[0].clone();
+        }
+        ui.horizontal(|ui| {
+            ui.label("metric");
+            egui::ComboBox::from_id_salt("sweep_metric")
+                .selected_text(sim.sweep_metric.clone())
+                .show_ui(ui, |ui| {
+                    for key in &keys {
+                        ui.selectable_value(&mut sim.sweep_metric, key.clone(), key);
+                    }
+                });
+        });
+        ui.horizontal(|ui| {
+            ui.add(egui::DragValue::new(&mut sim.sweep_min).speed(0.01).prefix("min "));
+            ui.add(egui::DragValue::new(&mut sim.sweep_max).speed(0.01).prefix("max "));
+        });
+        ui.horizontal(|ui| {
+            ui.add(egui::DragValue::new(&mut sim.sweep_steps).range(1..=200).prefix("points "));
+            ui.add(egui::DragValue::new(&mut sim.sweep_duration).speed(0.05).range(0.001..=60.0).prefix("duration "));
+        });
+        if ui.button("Run sweep").clicked() {
+            sim.run_sweep();
+        }
+        if !sim.sweep_results.is_empty() {
+            let mut min = f64::INFINITY;
+            let mut max = f64::NEG_INFINITY;
+            for (_, value) in &sim.sweep_results {
+                if value.is_finite() {
+                    min = min.min(*value);
+                    max = max.max(*value);
+                }
+            }
+            for (param, value) in sim.sweep_results.iter().take(12) {
+                ui.monospace(format!("{param:>10.4} → {value:.6}"));
+            }
+            if sim.sweep_results.len() > 12 {
+                ui.weak(format!("… {}", sim.sweep_results.len()));
+            }
+            if min.is_finite() {
+                ui.weak(format!("range [{min:.4e}, {max:.4e}]"));
+            }
+        }
+    });
+
     if ui.button("Copy simulation spec").clicked() {
         if let Ok(json) = serde_json::to_string_pretty(&sim.spec) {
             ui.ctx().copy_text(json);
             sim.status = "Spec copied to clipboard".into();
         }
+    }
+}
+
+fn project3(p: [f64; 3], yaw: f32, pitch: f32) -> [f64; 2] {
+    let (sy, cy) = (yaw as f64).sin_cos();
+    let (sp, cp) = (pitch as f64).sin_cos();
+    let x = p[0] * cy - p[1] * sy;
+    let y = p[0] * sy + p[1] * cy;
+    [x, y * cp - p[2] * sp]
+}
+
+fn expand(min: &mut [f64; 2], max: &mut [f64; 2], q: [f64; 2]) {
+    if q[0].is_finite() {
+        min[0] = min[0].min(q[0]);
+        max[0] = max[0].max(q[0]);
+    }
+    if q[1].is_finite() {
+        min[1] = min[1].min(q[1]);
+        max[1] = max[1].max(q[1]);
     }
 }
 
@@ -466,22 +738,60 @@ fn canvas(ui: &mut egui::Ui, sim: &Simulation) {
     );
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, Color32::from_rgb(252, 253, 253));
+    let project = |p: [f64; 3]| -> [f64; 2] {
+        if sim.view3d {
+            project3(p, sim.yaw, sim.pitch)
+        } else {
+            [p[0], p[1]]
+        }
+    };
 
     let frame = sim.frame();
-    let (mut min, mut max) = frame
-        .bounds
-        .unwrap_or(([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]));
-    for p in &frame.points {
-        for k in 0..2 {
-            min[k] = min[k].min(p.p[k]);
-            max[k] = max[k].max(p.p[k]);
+    let mut min = [f64::INFINITY; 2];
+    let mut max = [f64::NEG_INFINITY; 2];
+    if let Some((bmin, bmax)) = frame.bounds {
+        for x in [bmin[0], bmax[0]] {
+            for y in [bmin[1], bmax[1]] {
+                for z in [bmin[2], bmax[2]] {
+                    expand(&mut min, &mut max, project([x, y, z]));
+                }
+            }
         }
     }
-    for c in &frame.circles {
-        for k in 0..2 {
-            min[k] = min[k].min(c.center[k] - c.radius);
-            max[k] = max[k].max(c.center[k] + c.radius);
+    for p in &frame.points {
+        expand(&mut min, &mut max, project(p.p));
+    }
+    for line in &frame.lines {
+        expand(&mut min, &mut max, project(line.a));
+        expand(&mut min, &mut max, project(line.b));
+    }
+    for circle in &frame.circles {
+        expand(
+            &mut min,
+            &mut max,
+            project([circle.center[0] - circle.radius, circle.center[1] - circle.radius, circle.center[2]]),
+        );
+        expand(
+            &mut min,
+            &mut max,
+            project([circle.center[0] + circle.radius, circle.center[1] + circle.radius, circle.center[2]]),
+        );
+    }
+    if let Some(ghost) = &sim.ghost {
+        for line in &ghost.lines {
+            expand(&mut min, &mut max, project(line.a));
+            expand(&mut min, &mut max, project(line.b));
         }
+        for p in &ghost.points {
+            expand(&mut min, &mut max, project(p.p));
+        }
+    }
+    for p in &sim.trail {
+        expand(&mut min, &mut max, project(*p));
+    }
+    if !min[0].is_finite() || !min[1].is_finite() {
+        min = [-1.0, -1.0];
+        max = [1.0, 1.0];
     }
     if min[0] >= max[0] {
         min[0] = -1.0;
@@ -497,14 +807,12 @@ fn canvas(ui: &mut egui::Ui, sim: &Simulation) {
     max[0] += pad;
     max[1] += pad;
     let map = |p: [f64; 3]| -> Pos2 {
-        let x = rect.left()
-            + ((p[0] - min[0]) / (max[0] - min[0]).max(1e-12)) as f32 * rect.width();
-        let y = rect.bottom()
-            - ((p[1] - min[1]) / (max[1] - min[1]).max(1e-12)) as f32 * rect.height();
+        let q = project(p);
+        let x = rect.left() + ((q[0] - min[0]) / (max[0] - min[0]).max(1e-12)) as f32 * rect.width();
+        let y = rect.bottom() - ((q[1] - min[1]) / (max[1] - min[1]).max(1e-12)) as f32 * rect.height();
         Pos2::new(x, y)
     };
 
-    // Axes.
     let origin = map([0.0, 0.0, 0.0]);
     painter.line_segment(
         [Pos2::new(rect.left(), origin.y), Pos2::new(rect.right(), origin.y)],
@@ -515,7 +823,6 @@ fn canvas(ui: &mut egui::Ui, sim: &Simulation) {
         Stroke::new(1.0, Color32::from_gray(210)),
     );
 
-    // Trail.
     if sim.trail.len() >= 2 {
         let pts: Vec<Pos2> = sim.trail.iter().map(|p| map(*p)).collect();
         painter.add(egui::Shape::line(
@@ -524,14 +831,21 @@ fn canvas(ui: &mut egui::Ui, sim: &Simulation) {
         ));
     }
 
+    if let Some(ghost) = &sim.ghost {
+        let gray = Color32::from_rgba_unmultiplied(90, 90, 100, 150);
+        for line in &ghost.lines {
+            painter.line_segment([map(line.a), map(line.b)], Stroke::new(1.0, gray));
+        }
+        for p in &ghost.points {
+            painter.circle_filled(map(p.p), 2.5, gray);
+        }
+    }
+
     for field in &frame.fields {
         draw_field(&painter, field, &map);
     }
     for line in &frame.lines {
-        painter.line_segment(
-            [map(line.a), map(line.b)],
-            Stroke::new(line.width, color(line.color)),
-        );
+        painter.line_segment([map(line.a), map(line.b)], Stroke::new(line.width, color(line.color)));
     }
     for arrow in &frame.arrows {
         let a = map(arrow.from);
@@ -543,14 +857,8 @@ fn canvas(ui: &mut egui::Ui, sim: &Simulation) {
             let u = dir / l;
             let n = egui::vec2(-u.y, u.x);
             let h = (l * 0.25).min(8.0);
-            painter.line_segment(
-                [b, b - u * h + n * h * 0.5],
-                Stroke::new(arrow.width, color(arrow.color)),
-            );
-            painter.line_segment(
-                [b, b - u * h - n * h * 0.5],
-                Stroke::new(arrow.width, color(arrow.color)),
-            );
+            painter.line_segment([b, b - u * h + n * h * 0.5], Stroke::new(arrow.width, color(arrow.color)));
+            painter.line_segment([b, b - u * h - n * h * 0.5], Stroke::new(arrow.width, color(arrow.color)));
         }
     }
     for circle in &frame.circles {
@@ -747,4 +1055,36 @@ fn palette(palette: Palette, t: f32) -> Color32 {
 
 fn color([r, g, b]: [u8; 3]) -> Color32 {
     Color32::from_rgb(r, g, b)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sweep_collects_finite_metrics() {
+        let mut sim = Simulation::default();
+        sim.sweep_param = "speed".into();
+        sim.sweep_metric = "height".into();
+        sim.sweep_min = 10.0;
+        sim.sweep_max = 20.0;
+        sim.sweep_steps = 2;
+        sim.sweep_duration = 1.0;
+        sim.run_sweep();
+        assert_eq!(sim.sweep_results.len(), 3);
+        assert!(sim.sweep_results.iter().all(|(_, v)| v.is_finite()));
+    }
+
+    #[test]
+    fn comparison_snapshot_restores_state() {
+        let mut sim = Simulation::default();
+        sim.step_once();
+        let t = sim.time;
+        let state = sim.state.clone();
+        sim.save_ghost();
+        sim.step_once();
+        sim.load_ghost();
+        assert_eq!(sim.time, t);
+        assert_eq!(sim.state, state);
+    }
 }

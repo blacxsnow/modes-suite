@@ -43,9 +43,10 @@ The workbench includes:
   initial conditions
 - RK4, explicit Euler and adaptive RK45 solvers
 - run, pause, single-step, reset and speed control
-- a live 2D canvas with trajectories, vectors, particles, fields and labels
-- time-series plots and diagnostics (energy drift, momentum, norm, step time)
-- reproducible simulation specs (copy/export JSON)
+- a live 2D/3D canvas with trajectories, vectors, particles, fields and labels
+- time-series plots and diagnostics (energy drift, momentum, norm, divergence, step time)
+- reproducible simulation specs (copy/export JSON) and CSV time-series export
+- A/B comparison snapshots and parameter sweeps
 - a custom six-state ODE editor using `x y z w q r`, time `t` and parameters `a…p`
 
 Model families currently included:
@@ -53,16 +54,16 @@ Model families currently included:
 - **Classical mechanics** — projectile, spring–mass–damper, pendulum, coupled
   oscillators, double pendulum, three-body gravity
 - **Waves** — 1D string, 2D wave field
-- **Electromagnetism** — charges, field vectors, test-charge motion
+- **Electromagnetism** — charges, field vectors, test-charge motion, 1D FDTD Maxwell
 - **Control** — PID mass–spring and PID pendulum
 - **Thermodynamics** — 2D heat diffusion
-- **Fluid mechanics** — vortex dye advection
+- **Fluid mechanics** — vortex advection and 2D incompressible Navier–Stokes
 - **Statistical mechanics** — Lennard-Jones molecular dynamics
-- **Quantum mechanics** — 1D Schrödinger wave packet with a barrier
+- **Quantum mechanics** — 1D wave packet and 2D Schrödinger dynamics
 - **Optics** — thin-lens ray diagram
 - **Relativity** — Minkowski light cone and boosted observer
-- **Solid mechanics** — Euler–Bernoulli cantilever
-- **Mathematical modelling** — custom ODE systems
+- **Solid mechanics** — Euler–Bernoulli cantilever, 2D truss FEM, cantilever modes
+- **Mathematical modelling** — Lorenz attractor and custom ODE systems
 
 Command-line entry points:
 
@@ -70,6 +71,8 @@ Command-line entry points:
 modes --simulation
 modes --sim-model mechanics.double_pendulum --sim-run
 modes --sim-model thermo.heat2d --sim-run
+modes --sim-model fluids.navier_stokes --sim-run
+modes --sim-model chaos.lorenz --sim-3d --sim-run
 ```
 
 ## Quick start

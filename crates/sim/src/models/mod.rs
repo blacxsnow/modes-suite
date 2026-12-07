@@ -1,7 +1,10 @@
+pub mod chaos;
 pub mod control;
 pub mod custom;
 pub mod electromagnetism;
 pub mod fields;
+pub mod fluids;
+pub mod maxwell;
 pub mod mechanics;
 pub mod optics;
 pub mod relativity;
@@ -23,6 +26,9 @@ pub fn all_models() -> Vec<Box<dyn Model>> {
         Box::new(fields::Heat2D),
         Box::new(fields::Vortex2D),
         Box::new(fields::Quantum1D),
+        Box::new(fields::Quantum2D),
+        Box::new(fluids::Fluid2D),
+        Box::new(maxwell::Maxwell1D),
         Box::new(electromagnetism::Charges2D),
         Box::new(control::PidMass),
         Box::new(control::PidPendulum),
@@ -30,6 +36,9 @@ pub fn all_models() -> Vec<Box<dyn Model>> {
         Box::new(relativity::LightCone),
         Box::new(statmech::LennardJones2D),
         Box::new(solids::Cantilever),
+        Box::new(solids::Truss2D),
+        Box::new(solids::BeamModes),
+        Box::new(chaos::Lorenz),
         Box::new(custom::CustomOde::default()),
     ]
 }

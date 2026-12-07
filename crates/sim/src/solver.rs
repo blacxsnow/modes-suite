@@ -47,8 +47,8 @@ impl SolverConfig {
 
 /// Advance one step. Returns the actual step size used (useful for adaptive
 /// solvers).
-pub fn step(
-    model: &dyn Model,
+pub fn step<M: Model + ?Sized>(
+    model: &M,
     t: f64,
     y: &mut [f64],
     params: &Params,
@@ -69,7 +69,7 @@ pub fn step(
     }
 }
 
-fn euler(model: &dyn Model, t: f64, y: &mut [f64], p: &Params, h: f64) {
+fn euler<M: Model + ?Sized>(model: &M, t: f64, y: &mut [f64], p: &Params, h: f64) {
     let mut dy = vec![0.0; y.len()];
     model.derivative(t, y, p, &mut dy);
     for (yi, di) in y.iter_mut().zip(dy) {
@@ -77,7 +77,7 @@ fn euler(model: &dyn Model, t: f64, y: &mut [f64], p: &Params, h: f64) {
     }
 }
 
-fn rk4(model: &dyn Model, t: f64, y: &mut [f64], p: &Params, h: f64) {
+fn rk4<M: Model + ?Sized>(model: &M, t: f64, y: &mut [f64], p: &Params, h: f64) {
     let n = y.len();
     let mut k1 = vec![0.0; n];
     let mut k2 = vec![0.0; n];
@@ -104,7 +104,7 @@ fn rk4(model: &dyn Model, t: f64, y: &mut [f64], p: &Params, h: f64) {
 }
 
 /// Dormand-Prince 5(4) adaptive step. Returns the accepted step size.
-fn rk45_adaptive(model: &dyn Model, t: f64, y: &mut [f64], p: &Params, cfg: &SolverConfig) -> f64 {
+fn rk45_adaptive<M: Model + ?Sized>(model: &M, t: f64, y: &mut [f64], p: &Params, cfg: &SolverConfig) -> f64 {
     let n = y.len();
     let mut h = cfg.clamped_dt();
     let mut k = vec![vec![0.0; n]; 7];
