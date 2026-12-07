@@ -14,6 +14,7 @@ const TRAIL_CAP: usize = 2400;
 pub struct Simulation {
     pub open: bool,
     model: Box<dyn Model>,
+    custom: sim::models::custom::CustomOde,
     pub spec: SimulationSpec,
     pub state: Vec<f64>,
     pub time: f64,
@@ -42,6 +43,7 @@ impl Default for Simulation {
         Self {
             open: false,
             model,
+            custom: sim::models::custom::CustomOde::default(),
             spec,
             state,
             time: 0.0,
@@ -65,6 +67,14 @@ impl Simulation {
     }
 
     pub fn set_model(&mut self, id: &str) {
+        if id == "custom.ode" {
+            self.model = Box::new(self.custom.clone());
+            self.spec = SimulationSpec::new(self.model.as_ref(), self.spec.seed);
+            self.spec.solver.dt = suggested_dt(id);
+            self.reset();
+            self.status = "Loaded Custom ODE system".into();
+            return;
+        }
         let Some(model) = sim::models::find_model(id) else {
             return;
         };
@@ -88,6 +98,12 @@ impl Simulation {
         self.energy0 = obs.energy;
         self.recorder.record(0.0, &obs);
         self.recorder.record_state(&self.state);
+        self.plot_key = self
+            .recorder
+            .series_keys()
+            .next()
+            .cloned()
+            .unwrap_or_default();
         self.push_trail();
         self.status = "Reset".into();
     }
@@ -111,7 +127,14 @@ impl Simulation {
         );
         self.time += h;
         self.steps += 1;
-        let obs = self.observables();
+        let mut obs = self.observables();
+        let names = self.info().state_names;
+        for (i, value) in self.state.iter().enumerate() {
+            let name = names.get(i).copied().unwrap_or("state");
+            if !obs.values.contains_key(name) {
+                obs.set(name, *value);
+            }
+        }
         self.recorder.record(self.time, &obs);
         self.recorder.record_state(&self.state);
         self.push_trail();
@@ -234,20 +257,33 @@ fn top_bar(ui: &mut egui::Ui, sim: &mut Simulation) {
 fn controls(ui: &mut egui::Ui, sim: &mut Simulation) {
     let models = sim::models::all_models();
     let current = sim.info();
-    egui::ComboBox::from_id_salt("sim_model")
-        .selected_text(current.name)
-        .width(280.0)
-        .show_ui(ui, |ui| {
+    let mut selected: Option<&'static str> = None;
+    egui::CollapsingHeader::new(format!("Model library — {}", current.name))
+        .default_open(true)
+        .show(ui, |ui| {
+            let mut categories: std::collections::BTreeMap<&'static str, Vec<ModelInfo>> =
+                std::collections::BTreeMap::new();
             for model in &models {
-                let info = model.info();
-                if ui
-                    .selectable_label(info.id == current.id, info.name)
-                    .clicked()
-                {
-                    sim.set_model(info.id);
+                categories.entry(model.info().category).or_default().push(model.info());
+            }
+            for (category, infos) in categories {
+                ui.add_space(3.0);
+                ui.strong(category);
+                for info in infos {
+                    if ui
+                        .selectable_label(info.id == current.id, format!("  {}", info.name))
+                        .on_hover_text(info.description)
+                        .clicked()
+                    {
+                        selected = Some(info.id);
+                    }
                 }
             }
         });
+    if let Some(id) = selected {
+        sim.set_model(id);
+    }
+    let current = sim.info();
     ui.weak(current.category);
     ui.label(current.description);
 
@@ -265,6 +301,35 @@ fn controls(ui: &mut egui::Ui, sim: &mut Simulation) {
         if response.changed() {
             sim.spec.params.set(def.key, def.clamp(value));
         }
+    }
+
+    if current.id == "custom.ode" {
+        ui.add_space(4.0);
+        ui.collapsing("Equations", |ui| {
+            ui.weak("Six first-order ODEs. Use x y z w q r, time t, and parameters a…p.");
+            for i in 0..6 {
+                let mut text = sim.custom.exprs[i].clone();
+                ui.horizontal(|ui| {
+                    ui.monospace(format!("d{}/dt =", sim::models::custom::STATE_NAMES[i]));
+                    if ui
+                        .add(egui::TextEdit::singleline(&mut text).desired_width(210.0))
+                        .changed()
+                    {
+                        sim.custom.set_expr(i, text);
+                        sim.model = Box::new(sim.custom.clone());
+                        sim.reset();
+                    }
+                });
+            }
+            if let Some(err) = &sim.custom.error {
+                ui.colored_label(Color32::from_rgb(180, 50, 45), err);
+            }
+            if ui.button("Recompile").clicked() {
+                sim.custom.recompile();
+                sim.model = Box::new(sim.custom.clone());
+                sim.reset();
+            }
+        });
     }
 
     ui.add_space(4.0);
@@ -492,6 +557,11 @@ fn plots(ui: &mut egui::Ui, sim: &mut Simulation) {
         Stroke::new(1.0, Color32::from_gray(220)),
         egui::StrokeKind::Inside,
     );
+    if sim.recorder.series(&sim.plot_key).is_none() {
+        if let Some(key) = sim.recorder.series_keys().next().cloned() {
+            sim.plot_key = key;
+        }
+    }
     let Some(series) = sim.recorder.series(&sim.plot_key) else {
         painter.text(
             rect.center(),

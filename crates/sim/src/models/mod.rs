@@ -1,4 +1,5 @@
 pub mod control;
+pub mod custom;
 pub mod electromagnetism;
 pub mod fields;
 pub mod mechanics;
@@ -29,6 +30,7 @@ pub fn all_models() -> Vec<Box<dyn Model>> {
         Box::new(relativity::LightCone),
         Box::new(statmech::LennardJones2D),
         Box::new(solids::Cantilever),
+        Box::new(custom::CustomOde::default()),
     ]
 }
 
