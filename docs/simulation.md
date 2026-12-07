@@ -33,7 +33,9 @@ Lennard-Jones gas and dipole field.
 
 ## Workbench
 
-The workbench is opened from **Tools → Simulation workbench…**.
+The workbench is opened from **Tools → Simulation workbench…**. While it is
+active the graph workspace is suspended; **Tools → Graph workspace…** returns.
+Switching models always starts the new model paused.
 
 - grouped model library
 - parameter sliders and exact values

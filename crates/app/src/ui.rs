@@ -178,6 +178,7 @@ pub fn build(
                     {
                         actions.set_mode = Some(Mode::Three);
                         simulation.open = false;
+                        simulation.running = false;
                         ui.close();
                     }
                     if ui
@@ -186,6 +187,7 @@ pub fn build(
                     {
                         actions.set_mode = Some(Mode::Two);
                         simulation.open = false;
+                        simulation.running = false;
                         ui.close();
                     }
                     if ui
@@ -194,6 +196,7 @@ pub fn build(
                     {
                         actions.set_mode = Some(Mode::N);
                         simulation.open = false;
+                        simulation.running = false;
                         ui.close();
                     }
                     ui.separator();
@@ -210,7 +213,13 @@ pub fn build(
                     }
                 });
                 ui.menu_button("Tools", |ui| {
-                    if ui.button("Simulation workbench…").clicked() {
+                    if simulation.open {
+                        if ui.button("Graph workspace…").clicked() {
+                            simulation.open = false;
+                            simulation.running = false;
+                            ui.close();
+                        }
+                    } else if ui.button("Simulation workbench…").clicked() {
                         actions.open_simulation = true;
                         ui.close();
                     }

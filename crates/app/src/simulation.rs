@@ -111,6 +111,7 @@ impl Simulation {
     }
 
     pub fn apply_preset(&mut self, preset: &SimulationPreset) {
+        self.running = false;
         self.set_model(preset.model_id);
         for (key, value) in preset.params {
             self.spec.params.set(key, *value);
@@ -121,6 +122,8 @@ impl Simulation {
     }
 
     pub fn set_model(&mut self, id: &str) {
+        self.running = false;
+        self.accumulator = 0.0;
         if id == "custom.ode" {
             self.model = Box::new(self.custom.clone());
             self.spec = SimulationSpec::new(self.model.as_ref(), self.spec.seed);
@@ -470,11 +473,6 @@ pub fn show(root: &mut egui::Ui, sim: &mut Simulation) {
 
 fn top_bar(ui: &mut egui::Ui, sim: &mut Simulation) {
     ui.horizontal(|ui| {
-        if ui.button("← Graph").on_hover_text("Return to the graphing workspace").clicked() {
-            sim.open = false;
-            sim.running = false;
-        }
-        ui.separator();
         let run_label = if sim.running { "Pause" } else { "Run" };
         if ui.button(run_label).clicked() {
             sim.running = !sim.running;
@@ -545,10 +543,10 @@ fn controls(ui: &mut egui::Ui, sim: &mut Simulation) {
             .selected_text(current.name)
             .width(240.0)
             .show_ui(ui, |ui| {
-                ui.label("★ Featured experiments");
+                ui.label("Featured experiments");
                 for preset in sim::PRESETS {
                     if ui
-                        .selectable_label(false, format!("★ {}", preset.name))
+                        .selectable_label(false, format!("* {}", preset.name))
                         .on_hover_text(format!("Load {}", preset.model_id))
                         .clicked()
                     {
@@ -1175,5 +1173,21 @@ mod tests {
         sim.load_ghost();
         assert_eq!(sim.time, t);
         assert_eq!(sim.state, state);
+    }
+}
+
+#[cfg(test)]
+mod switch_tests {
+    use super::*;
+
+    #[test]
+    fn switching_models_pauses() {
+        let mut sim = Simulation::default();
+        sim.running = true;
+        sim.set_model("mechanics.spring");
+        assert!(!sim.running);
+        sim.running = true;
+        sim.apply_preset(&sim::PRESETS[0]);
+        assert!(!sim.running);
     }
 }

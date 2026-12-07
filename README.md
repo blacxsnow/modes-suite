@@ -34,13 +34,14 @@ alongside **2D graph** and **3D graph** (View → ND graph):
 ## Simulation workbench
 
 **Tools → Simulation workbench…** opens the numerical physics and modelling
-environment. It runs on a separate `sim` crate with no GPU or UI dependency, so
+environment. While it is open, the graph workspace is suspended; use
+**Tools → Graph workspace…** to return. It runs on a separate `sim` crate with no GPU or UI dependency, so
 the numerical core can be tested and reused independently of the renderer.
 
 The workbench includes:
 
-- a dropdown model library with starred featured experiments, editable
-  parameters and initial conditions
+- a dropdown model library with featured experiments (marked `*`), editable
+  parameters and initial conditions; switching models starts paused
 - RK4, explicit Euler and adaptive RK45 solvers
 - run, pause, single-step, reset and speed control
 - a live 2D/3D canvas with trajectories, vectors, particles, fields and labels

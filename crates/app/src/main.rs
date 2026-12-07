@@ -2038,10 +2038,6 @@ fn main() {
     if std::env::args().any(|a| a == "--simulation") {
         app.simulation.open = true;
     }
-    if std::env::args().any(|a| a == "--sim-run") {
-        app.simulation.open = true;
-        app.simulation.running = true;
-    }
     if let Some(i) = std::env::args().position(|a| a == "--sim-model") {
         if let Some(id) = std::env::args().nth(i + 1) {
             app.simulation.set_model(&id);
@@ -2059,6 +2055,10 @@ fn main() {
     if std::env::args().any(|a| a == "--sim-3d") {
         app.simulation.view3d = true;
         app.simulation.open = true;
+    }
+    if std::env::args().any(|a| a == "--sim-run") {
+        app.simulation.open = true;
+        app.simulation.running = true;
     }
     if let Some(i) = std::env::args().position(|a| a == "--screenshot") {
         let path = std::env::args()
