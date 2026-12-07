@@ -1,0 +1,10 @@
+[package]
+name = "shader"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+math = { path = "../math" }
+
+[dev-dependencies]
+naga = { version = "30", features = ["wgsl-in"] }

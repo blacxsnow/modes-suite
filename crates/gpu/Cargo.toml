@@ -1,0 +1,15 @@
+[package]
+name = "gpu"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+math = { path = "../math" }
+shader = { path = "../shader" }
+wgpu = { version = "30", default-features = false, features = ["wgsl", "vulkan"] }
+bytemuck = { version = "1", features = ["derive"] }
+log = "0.4"
+glam = "0.30"
+
+[dev-dependencies]
+pollster = "0.4"

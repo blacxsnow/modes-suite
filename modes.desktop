@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Modes
+GenericName=3D/2D Graphing Calculator
+Comment=Local offline 3D/2D graphing calculator
+Exec=@EXEC@
+Icon=modes
+Terminal=false
+Categories=Education;Math;
+Keywords=graph;plot;math;3d;2d;calculator;
+StartupWMClass=modes
+StartupNotify=true
