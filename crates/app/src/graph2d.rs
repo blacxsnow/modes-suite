@@ -766,6 +766,75 @@ fn draw_implicit_region(
     painter.extend(shapes);
 }
 
+fn draw_shadow_region(
+    painter: &Painter,
+    map: &Map,
+    program: &math::Program,
+    color: Color32,
+    hidden: Hidden,
+    params: &[f64; 8],
+    w_range: f64,
+) {
+    let cell = 5.0f32;
+    let cols = (map.rect.width() / cell).ceil() as usize;
+    let rows = (map.rect.height() / cell).ceil() as usize;
+    let eps = (w_range * 0.02).max(0.001);
+    let fill = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 42);
+    let mut mesh = egui::Mesh::default();
+    const STEPS: usize = 24;
+    for j in 0..rows {
+        for i in 0..cols {
+            let x0 = map.rect.left() + i as f32 * cell;
+            let y0 = map.rect.top() + j as f32 * cell;
+            let x = map.wx(x0 + cell * 0.5) as f64;
+            let y = map.wy(y0 + cell * 0.5) as f64;
+            let eval = |w: f64| {
+                let vars = math::vars_at(x, y, hidden.z, w, hidden.q, hidden.r, 0.0);
+                math::eval_program_nd(program, &vars, params).abs()
+            };
+            let mut best = f64::INFINITY;
+            let mut best_w = 0.0;
+            for s in 0..STEPS {
+                let t = s as f64 / (STEPS - 1) as f64;
+                let w = -w_range + 2.0 * w_range * t;
+                let value = eval(w);
+                if value < best {
+                    best = value;
+                    best_w = w;
+                }
+            }
+            // Refine around the best coarse sample with a ternary search.
+            let step = 2.0 * w_range / (STEPS - 1) as f64;
+            let mut lo = (best_w - step).max(-w_range);
+            let mut hi = (best_w + step).min(w_range);
+            for _ in 0..18 {
+                let m1 = lo + (hi - lo) / 3.0;
+                let m2 = hi - (hi - lo) / 3.0;
+                if eval(m1) < eval(m2) {
+                    hi = m2;
+                } else {
+                    lo = m1;
+                }
+            }
+            best = best.min(eval((lo + hi) * 0.5));
+            if best.is_finite() && best < eps {
+                let base = mesh.vertices.len() as u32;
+                for (px, py) in [
+                    (x0, y0),
+                    (x0 + cell, y0),
+                    (x0 + cell, y0 + cell),
+                    (x0, y0 + cell),
+                ] {
+                    mesh.colored_vertex(Pos2::new(px, py), fill);
+                }
+                mesh.add_triangle(base, base + 1, base + 2);
+                mesh.add_triangle(base, base + 2, base + 3);
+            }
+        }
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
 fn draw_curves(painter: &Painter, map: &Map, state: &State) {
     let params: [f64; 8] = state.params;
     let hidden = Hidden::from_state(state);
@@ -813,6 +882,21 @@ fn draw_curves(painter: &Painter, map: &Map, state: &State) {
             continue;
         };
         let stroke = Stroke::new(2.0, color);
+        if state.settings.shadow4
+            && matches!(curve.kind, math::CurveKind::Implicit)
+            && curve.program.uses[3]
+        {
+            draw_shadow_region(
+                painter,
+                map,
+                &curve.program,
+                color,
+                hidden,
+                &params,
+                state.settings.domain.max(1.0) as f64,
+            );
+            continue;
+        }
         // Constant expressions have no zero-set in 2D (e.g. "1" is not a curve).
         if matches!(curve.kind, math::CurveKind::Implicit) {
             if curve.program.uses[..math::MAX_VARS]

@@ -1094,6 +1094,23 @@ fn slice_panel(ui: &mut egui::Ui, state: &mut State, actions: &mut UiActions, mo
                 });
             }
 
+            if hidden.iter().any(|i| state.used_slices[*i]) {
+                let changed = ui
+                    .checkbox(
+                        &mut state.settings.shadow4,
+                        "Shadow projection (4D)",
+                    )
+                    .on_hover_text(
+                        "Project the full 4D implicit solution set onto 3D by \
+                         minimizing |F| over the w range.",
+                    )
+                    .changed();
+                if changed {
+                    actions.scene_now = true;
+                    actions.save = true;
+                }
+            }
+
             if state.has_parametric4 {
                 ui.add_space(4.0);
                 ui.strong("4D rotation");

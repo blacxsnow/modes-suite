@@ -18,6 +18,8 @@ pub struct ExpressionSpec {
     pub restriction: Option<String>,
     /// 0 = fully transparent, 1 = opaque.
     pub alpha: f32,
+    /// Project hidden dimensions onto 3D by min-|F| over the w range.
+    pub shadow: bool,
 }
 
 /// A parametric surface (u,v) -> (x,y,z).
@@ -729,6 +731,7 @@ impl Renderer {
         let mut colors = [[0.0_f32; 4]; MAX_EXPR];
         let mut hidden = [true; MAX_EXPR];
         let mut restrictions: Vec<Option<math::Condition>> = Vec::new();
+        let mut shadows: Vec<bool> = Vec::new();
         let mut alphas = [1.0_f32; MAX_EXPR];
         for (i, spec) in specs.iter().take(MAX_EXPR).enumerate() {
             match compile(&spec.source) {
@@ -754,6 +757,7 @@ impl Renderer {
                         _ => None,
                     });
                     alphas[i] = spec.alpha.clamp(0.0, 1.0);
+                    shadows.push(spec.shadow);
                     compiled.push(c);
                 }
                 Err(e) => return Err(format!("expression {}: {e}", i + 1)),
@@ -814,6 +818,7 @@ impl Renderer {
             let mut code = shader::scene_shader(
                 &compiled,
                 &restrictions,
+                &shadows,
                 field_size,
                 compiled.iter().any(|c| c.kind == SurfaceKind::ExplicitZ),
                 self.options.ray_steps.max(16),
@@ -1681,7 +1686,12 @@ fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
                     if self.options.axes { 1 } else { 0 },
                 ],
                 extra: [if self.options.show_cube { 1.0 } else { 0.0 }, s.npoints as f32, self.options.point_size * (d / 10.0), if self.options.subgrid { 1.0 } else { 0.0 }],
-                slice: self.options.slice,
+                slice: [
+                    self.options.slice[0],
+                    self.options.slice[1],
+                    self.options.slice[2],
+                    (d * 0.02).max(0.002),
+                ],
             };
             for i in s.expr_count..MAX_EXPR {
                 u.colors[i] = [0.0, 0.0, 0.0, 1.0];

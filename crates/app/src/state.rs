@@ -340,6 +340,9 @@ pub struct Settings {
     pub rot_zw: f32,
     #[serde(default)]
     pub rot_playing: bool,
+    /// Render implicit 4D surfaces as their full projection onto 3D.
+    #[serde(default)]
+    pub shadow4: bool,
 }
 
 fn yes() -> bool {
@@ -373,6 +376,7 @@ impl Default for Settings {
             rot_yw: 0.0,
             rot_zw: 0.0,
             rot_playing: false,
+            shadow4: false,
         }
     }
 }
@@ -732,6 +736,9 @@ impl State {
                             hidden: false,
                             restriction,
                             alpha,
+                            shadow: self.settings.shadow4
+                                && c.kind == math::SurfaceKind::Implicit
+                                && c.uses[3],
                         });
                     }
                     Err(err) => out.errors.push((e.id, err)),

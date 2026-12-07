@@ -4,23 +4,23 @@ use math::{Cmp, Compiled, Condition, Func, Op, Program, SurfaceKind, Var};
 
 const PARAM_NAMES: [&str; 8] = ["a", "b", "c", "d", "k", "m", "n", "p"];
 
-fn var_expr(v: Var) -> &'static str {
+fn var_expr(v: Var, w_expr: &str) -> String {
     match v {
-        Var::X => "p.x",
-        Var::Y => "p.y",
-        Var::Z => "p.z",
-        Var::W => "u.slice.x",
-        Var::Q => "u.slice.y",
-        Var::R => "u.slice.z",
-        Var::T => "time",
-        Var::A => "params[0].x",
-        Var::B => "params[0].y",
-        Var::C => "params[0].z",
-        Var::D => "params[0].w",
-        Var::K => "params[1].x",
-        Var::M => "params[1].y",
-        Var::N => "params[1].z",
-        Var::P => "params[1].w",
+        Var::X => "p.x".into(),
+        Var::Y => "p.y".into(),
+        Var::Z => "p.z".into(),
+        Var::W => w_expr.into(),
+        Var::Q => "u.slice.y".into(),
+        Var::R => "u.slice.z".into(),
+        Var::T => "time".into(),
+        Var::A => "params[0].x".into(),
+        Var::B => "params[0].y".into(),
+        Var::C => "params[0].z".into(),
+        Var::D => "params[0].w".into(),
+        Var::K => "params[1].x".into(),
+        Var::M => "params[1].y".into(),
+        Var::N => "params[1].z".into(),
+        Var::P => "params[1].w".into(),
     }
 }
 
@@ -59,12 +59,17 @@ fn pow_wgsl(base: &str, exp: &str, exp_const: Option<f64>) -> String {
 
 /// Emit a WGSL function body computing `prog` from a 3D point `p`.
 pub fn emit_program(prog: &Program, indent: &str) -> String {
+    emit_program_with_w(prog, indent, "u.slice.x")
+}
+
+/// Like [`emit_program`], but emits `Var::W` as an arbitrary expression.
+pub fn emit_program_with_w(prog: &Program, indent: &str, w_expr: &str) -> String {
     let mut out = String::new();
     let mut regs: Vec<String> = Vec::with_capacity(prog.ops.len());
     for (i, op) in prog.ops.iter().enumerate() {
         let expr = match op {
             Op::Const(n) => fmt_f32(*n),
-            Op::Var(v) => var_expr(*v).to_string(),
+            Op::Var(v) => var_expr(*v, w_expr),
             Op::Neg(a) => format!("-{}", regs[*a]),
             Op::Add(a, b) => format!("({} + {})", regs[*a], regs[*b]),
             Op::Sub(a, b) => format!("({} - {})", regs[*a], regs[*b]),
@@ -116,7 +121,13 @@ pub fn param_names() -> &'static [&'static str; 8] {
 }
 
 /// One function per expression, used by both compute and fragment stages.
-pub fn emit_expression_functions(exprs: &[Compiled]) -> String {
+/// When `shadow_steps` is non-zero, expressions marked in `shadows` also get
+/// a hidden-dimension min-|F| wrapper for projection rendering.
+pub fn emit_expression_functions(
+    exprs: &[Compiled],
+    shadows: &[bool],
+    shadow_steps: u32,
+) -> String {
     let mut s = String::new();
     for (i, e) in exprs.iter().enumerate() {
         s.push_str(&format!(
@@ -124,6 +135,16 @@ pub fn emit_expression_functions(exprs: &[Compiled]) -> String {
         ));
         s.push_str(&emit_program(&e.program, "  "));
         s.push_str("}\n");
+        if shadow_steps > 0 && shadows.get(i).copied().unwrap_or(false) {
+            s.push_str(&format!(
+                "fn e{i}_w(p: vec3<f32>, params: array<vec4<f32>, 2>, time: f32, wv: f32) -> f32 {{\n"
+            ));
+            s.push_str(&emit_program_with_w(&e.program, "  ", "wv"));
+            s.push_str("}\n");
+            s.push_str(&format!(
+                "fn e{i}_shadow(p: vec3<f32>, params: array<vec4<f32>, 2>, time: f32) -> f32 {{\n  var best = 1e30;\n  for (var j: u32 = 0u; j < {shadow_steps}u; j = j + 1u) {{\n    let t = f32(j) / f32({shadow_steps}u - 1u);\n    let wv = mix(-0.5 * u.domain.w, 0.5 * u.domain.w, t);\n    best = min(best, abs(e{i}_w(p, params, time, wv)));\n  }}\n  return best - u.slice.w;\n}}\n"
+            ));
+        }
     }
     s
 }
@@ -137,7 +158,7 @@ pub fn heightfield_shader(exprs: &[Compiled], size: u32, domain: [f32; 4]) -> St
     s.push_str("struct U {\n  domain: vec4<f32>, // xmin, ymin, xmax, ymax\n  size: u32,\n  time: f32,\n  pad0: u32,\n  pad1: u32,\n  params: array<vec4<f32>, 2>,\n  slice: vec4<f32>,   // w, q, r, pad\n};\n");
     s.push_str("@group(0) @binding(0) var<uniform> u: U;\n");
     s.push_str("@group(0) @binding(1) var<storage, read_write> field: array<f32>;\n\n");
-    s.push_str(&emit_expression_functions(exprs));
+    s.push_str(&emit_expression_functions(exprs, &[], 0));
     s.push_str("\n");
     let count = size * size;
     for (i, _) in exprs.iter().enumerate() {
@@ -156,6 +177,7 @@ pub fn heightfield_shader(exprs: &[Compiled], size: u32, domain: [f32; 4]) -> St
 pub fn scene_shader(
     exprs: &[Compiled],
     restrictions: &[Option<Condition>],
+    shadows: &[bool],
     field_size: u32,
     has_field: bool,
     ray_steps: u32,
@@ -300,7 +322,7 @@ fn segment_hit(ro: vec3<f32>, rd: vec3<f32>, a: vec3<f32>, b: vec3<f32>, th: f32
     );
 
     // Expression functions.
-    s.push_str(&emit_expression_functions(exprs));
+    s.push_str(&emit_expression_functions(exprs, shadows, 12));
 
     s.push_str(
         r#"
@@ -327,9 +349,15 @@ fn normal_of(kind: u32, p: vec3<f32>, idx: u32) -> vec3<f32> {
     s.push_str("fn eval_implicit(idx: u32, p: vec3<f32>) -> f32 {\n");
     for (i, e) in exprs.iter().enumerate() {
         if e.kind != SurfaceKind::ExplicitZ {
-            s.push_str(&format!(
-                "  if (idx == {i}u) {{ return e{i}(p, u.params, u.cam.w); }}\n"
-            ));
+            if shadows.get(i).copied().unwrap_or(false) {
+                s.push_str(&format!(
+                    "  if (idx == {i}u) {{ return e{i}_shadow(p, u.params, u.cam.w); }}\n"
+                ));
+            } else {
+                s.push_str(&format!(
+                    "  if (idx == {i}u) {{ return e{i}(p, u.params, u.cam.w); }}\n"
+                ));
+            }
         }
     }
     s.push_str("  return 1e30;\n}\n");
@@ -752,11 +780,23 @@ mod tests {
         .iter()
         .map(|s| compile(s).unwrap())
         .collect();
+        let vertex = "\n@vertex\nfn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {\n  var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));\n  return vec4<f32>(p[i], 0.0, 1.0);\n}\n";
         let scene = format!(
-            "{}\n@vertex\nfn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {{\n  var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));\n  return vec4<f32>(p[i], 0.0, 1.0);\n}}\n",
-            scene_shader(&exprs, &[], 256, true, 128)
+            "{}{}",
+            scene_shader(&exprs, &[], &[], 256, true, 128),
+            vertex
         );
-        vec![scene, heightfield_shader(&exprs, 256, [-5.0, -5.0, 5.0, 5.0])]
+        let shadows = [false, false, true, false, false];
+        let shadow_scene = format!(
+            "{}{}",
+            scene_shader(&exprs, &[], &shadows, 256, true, 128),
+            vertex
+        );
+        vec![
+            scene,
+            shadow_scene,
+            heightfield_shader(&exprs, 256, [-5.0, -5.0, 5.0, 5.0]),
+        ]
     }
 
     #[test]
