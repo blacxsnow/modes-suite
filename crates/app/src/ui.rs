@@ -177,6 +177,7 @@ pub fn build(
                         .clicked()
                     {
                         actions.set_mode = Some(Mode::Three);
+                        simulation.open = false;
                         ui.close();
                     }
                     if ui
@@ -184,6 +185,7 @@ pub fn build(
                         .clicked()
                     {
                         actions.set_mode = Some(Mode::Two);
+                        simulation.open = false;
                         ui.close();
                     }
                     if ui
@@ -191,6 +193,7 @@ pub fn build(
                         .clicked()
                     {
                         actions.set_mode = Some(Mode::N);
+                        simulation.open = false;
                         ui.close();
                     }
                     ui.separator();
