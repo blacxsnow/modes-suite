@@ -50,8 +50,8 @@ Switching models always starts the new model paused.
 - equilibrium/Jacobian/eigenvalue stability analysis for 2D systems
 - timestep convergence studies and observed-order estimation
 - A/B comparison snapshots
-- 1D parameter sweeps, 2D parameter maps, optimization and Monte Carlo
-  uncertainty propagation
+- 1D parameter sweeps, 2D parameter maps, optimization, parameter fitting and
+  Monte Carlo uncertainty propagation
 - saved experiment specs and JSON reports
 - CSV export
 - 2D or 3D projected canvas
@@ -79,7 +79,7 @@ Switching models always starts the new model paused.
 | Biomechanics | Single-joint muscle stiffness/damping model |
 | Nuclear physics | Two-stage radioactive decay chain |
 | Solid mechanics | Euler–Bernoulli cantilever, 2D truss FEM, cantilever modes |
-| Mathematical modelling | Lorenz attractor, arbitrary-dimensional named-state ODE system, six-state quick editor, 2D Poisson solver |
+| Mathematical modelling | Lorenz attractor, arbitrary-dimensional named-state ODE system, six-state quick editor, 2D Poisson solver and FEM Poisson |
 | Plasma physics | Cold electron plasma oscillation |
 | Astrophysics | Lane–Emden polytropic stellar structure |
 | Biomechanics | Single-joint muscle stiffness/damping model |

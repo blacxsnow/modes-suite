@@ -5,6 +5,7 @@
 
 pub mod analysis;
 pub mod expr;
+pub mod fem;
 pub mod model;
 pub mod pde;
 pub mod models;

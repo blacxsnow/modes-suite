@@ -10,6 +10,7 @@ pub mod custom;
 pub mod electromagnetism;
 pub mod fields;
 pub mod fluids;
+pub mod fem_poisson;
 pub mod flow;
 pub mod hamiltonian;
 pub mod frames;
@@ -45,6 +46,7 @@ pub fn all_models() -> Vec<Box<dyn Model>> {
         Box::new(nuclear::DecayChain),
         Box::new(plasma::PlasmaOscillation),
         Box::new(poisson::Poisson2D),
+        Box::new(fem_poisson::FemPoisson),
         Box::new(contact::BouncingBall),
         Box::new(frames::Foucault),
         Box::new(relativity_dyn::RelativisticParticle),

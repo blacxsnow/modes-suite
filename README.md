@@ -54,8 +54,8 @@ The workbench includes:
 - SI dimension and unit primitives
 - reproducible simulation specs, saved experiment files, JSON experiment reports
   and CSV time-series export
-- A/B comparison snapshots, 1D parameter sweeps, 2D parameter maps, optimization
-  and Monte Carlo uncertainty propagation
+- A/B comparison snapshots, 1D parameter sweeps, 2D parameter maps, optimization,
+  parameter fitting and Monte Carlo uncertainty propagation
 - a custom arbitrary-dimensional ODE editor with named states, time `t` and parameters `a…p`
 
 Model families currently included:
@@ -78,7 +78,8 @@ Model families currently included:
 - **Nuclear physics** — two-stage radioactive decay chain
 - **Astrophysics** — Lane–Emden polytropic stellar structure
 - **Biomechanics** — single-joint muscle stiffness/damping model
-- **Numerical PDEs** — reusable finite-difference grids and Poisson solver
+- **Numerical PDEs** — reusable finite-difference grids, Poisson solver and
+  linear triangular FEM
 - **Optics** — thin-lens ray diagram, double-slit diffraction and Gaussian beam
 - **Relativity** — Minkowski light cone, boosted observer, relativistic particle
   and Schwarzschild geodesic orbits

@@ -70,6 +70,13 @@ pub struct Simulation {
     pub unc_duration: f64,
     pub unc_metric: String,
     pub unc_result: Option<(f64, f64, f64, f64)>,
+    pub fit_param: String,
+    pub fit_target: f64,
+    pub fit_min: f64,
+    pub fit_max: f64,
+    pub fit_duration: f64,
+    pub fit_metric: String,
+    pub fit_result: Option<(f64, f64)>,
 }
 
 pub struct SweepMap {
@@ -150,6 +157,13 @@ impl Default for Simulation {
             unc_duration: 1.0,
             unc_metric: String::new(),
             unc_result: None,
+            fit_param: String::new(),
+            fit_target: 0.0,
+            fit_min: 0.0,
+            fit_max: 1.0,
+            fit_duration: 1.0,
+            fit_metric: String::new(),
+            fit_result: None,
         }
     }
 }
@@ -634,6 +648,52 @@ impl Simulation {
         };
         self.opt_result = Some((x, f));
         self.status = format!("Optimized {} = {x:.6}", self.opt_param);
+    }
+
+    pub fn run_fit(&mut self) {
+        if self.fit_param.is_empty() {
+            return;
+        }
+        let metric = if self.fit_metric.is_empty() {
+            "energy".to_string()
+        } else {
+            self.fit_metric.clone()
+        };
+        let duration = self.fit_duration.clamp(0.001, 30.0);
+        let target = self.fit_target;
+        let mut lo = self.fit_min;
+        let mut hi = self.fit_max;
+        let phi = 0.618_033_988_749_895;
+        let mut c = hi - phi * (hi - lo);
+        let mut d = lo + phi * (hi - lo);
+        let obj = |v: f64| {
+            let m = self.evaluate_point(&self.fit_param, v, duration, &metric);
+            if m.is_finite() {
+                (m - target).powi(2)
+            } else {
+                f64::INFINITY
+            }
+        };
+        let mut fc = obj(c);
+        let mut fd = obj(d);
+        for _ in 0..24 {
+            if fc < fd {
+                hi = d;
+                d = c;
+                fd = fc;
+                c = hi - phi * (hi - lo);
+                fc = obj(c);
+            } else {
+                lo = c;
+                c = d;
+                fc = fd;
+                d = lo + phi * (hi - lo);
+                fd = obj(d);
+            }
+        }
+        let (x, f) = if fc < fd { (c, fc) } else { (d, fd) };
+        self.fit_result = Some((x, f.sqrt()));
+        self.status = format!("Fitted {} = {x:.6}", self.fit_param);
     }
 
     pub fn run_uncertainty(&mut self) {
@@ -1425,6 +1485,62 @@ fn controls(ui: &mut egui::Ui, sim: &mut Simulation) {
         }
     });
 
+    ui.collapsing("Parameter fitting", |ui| {
+        let defs = current.params;
+        if sim.fit_param.is_empty() {
+            if let Some(def) = defs.first() {
+                sim.fit_param = def.key.to_string();
+                sim.fit_min = def.min;
+                sim.fit_max = def.max;
+            }
+        }
+        ui.horizontal(|ui| {
+            ui.label("parameter");
+            egui::ComboBox::from_id_salt("fit_param")
+                .selected_text(sim.fit_param.clone())
+                .show_ui(ui, |ui| {
+                    for def in defs {
+                        if ui
+                            .selectable_value(&mut sim.fit_param, def.key.to_string(), def.label)
+                            .clicked()
+                        {
+                            sim.fit_min = def.min;
+                            sim.fit_max = def.max;
+                        }
+                    }
+                });
+        });
+        ui.horizontal(|ui| {
+            ui.add(egui::DragValue::new(&mut sim.fit_min).speed(0.01).prefix("min "));
+            ui.add(egui::DragValue::new(&mut sim.fit_max).speed(0.01).prefix("max "));
+            ui.add(egui::DragValue::new(&mut sim.fit_target).speed(0.01).prefix("target "));
+            ui.add(egui::DragValue::new(&mut sim.fit_duration).speed(0.05).range(0.001..=30.0).prefix("duration "));
+        });
+        let mut keys: Vec<String> = sim.recorder.series_keys().cloned().collect();
+        if keys.is_empty() {
+            keys.push("energy".into());
+        }
+        if sim.fit_metric.is_empty() {
+            sim.fit_metric = keys[0].clone();
+        }
+        ui.horizontal(|ui| {
+            ui.label("metric");
+            egui::ComboBox::from_id_salt("fit_metric")
+                .selected_text(sim.fit_metric.clone())
+                .show_ui(ui, |ui| {
+                    for key in &keys {
+                        ui.selectable_value(&mut sim.fit_metric, key.clone(), key);
+                    }
+                });
+        });
+        if ui.button("Fit parameter").clicked() {
+            sim.run_fit();
+        }
+        if let Some((x, err)) = sim.fit_result {
+            ui.monospace(format!("best {:.6}  |error| {:.6e}", x, err));
+        }
+    });
+
     if ui.button("Copy simulation spec").clicked() {
         if let Ok(json) = serde_json::to_string_pretty(&sim.spec) {
             ui.ctx().copy_text(json);
@@ -1990,5 +2106,22 @@ mod workflow_tests {
         sim.unc_metric = "height".into();
         sim.run_uncertainty();
         assert!(sim.unc_result.unwrap().0.is_finite());
+    }
+}
+
+#[cfg(test)]
+mod fit_tests {
+    use super::*;
+    #[test]
+    fn fits_a_parameter_to_a_target() {
+        let mut sim = Simulation::default();
+        sim.fit_param = "speed".into();
+        sim.fit_min = 5.0;
+        sim.fit_max = 30.0;
+        sim.fit_duration = 1.0;
+        sim.fit_metric = "height".into();
+        sim.fit_target = 5.0;
+        sim.run_fit();
+        assert!(sim.fit_result.unwrap().1.is_finite());
     }
 }
