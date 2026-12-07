@@ -61,6 +61,7 @@ pub struct UiActions {
     pub run_benchmark: bool,
     pub preset_open: Option<&'static str>,
     pub preset_insert: Option<&'static str>,
+    pub open_simulation: bool,
 }
 
 impl Default for UiActions {
@@ -89,6 +90,7 @@ impl Default for UiActions {
             run_benchmark: false,
             preset_open: None,
             preset_insert: None,
+            open_simulation: false,
         }
     }
 }
@@ -204,6 +206,10 @@ pub fn build(
                     }
                 });
                 ui.menu_button("Tools", |ui| {
+                    if ui.button("Simulation workbench…").clicked() {
+                        actions.open_simulation = true;
+                        ui.close();
+                    }
                     if ui.button("Preset library…").clicked() {
                         preset_library.open = true;
                         ui.close();
@@ -558,7 +564,7 @@ pub fn build(
                 ui.weak("Parameter value boxes accept exact decimals; typing outside the range widens it");
                 ui.weak("Tab / Shift+Tab, Enter, ↑ / ↓ move between expressions");
                 ui.add_space(6.0);
-                ui.weak("Tools → Preset library has complete 2D/3D scenes");
+                ui.weak("Tools → Preset library has complete 2D/3D/ND scenes; Tools → Simulation workbench opens the physics lab.");
                 ui.add_space(4.0);
                 ui.label("Expression syntax");
                 ui.weak("z = sin(x)cos(y)                    surface");

@@ -9,6 +9,7 @@ mod graph2d;
 mod guide;
 mod mathview;
 mod presets;
+mod simulation;
 mod inference;
 mod state;
 mod stats;
@@ -73,6 +74,7 @@ struct App {
     show_keypad: bool,
     show_about: bool,
     preset_library: presets::Library,
+    simulation: simulation::Simulation,
     /// Expression currently showing its raw source editor instead of only its
     /// typeset preview.
     editing_expr: Option<u64>,
@@ -145,6 +147,7 @@ impl Default for App {
             show_keypad: false,
             show_about: false,
             preset_library: presets::Library::default(),
+            simulation: simulation::Simulation::default(),
             editing_expr: None,
             applied_definitions: [None; 8],
             settings_tab: SettingsTab::default(),
@@ -1148,6 +1151,7 @@ impl App {
             self.presents = 0;
         }
         self.animate_params(now);
+        self.simulation.advance(dt as f64);
 
         if self.state.mode.is_3d() {
             let w = (self.graph_rect.width() * self.egui_ppp).round().max(1.0) as u32;
@@ -1244,7 +1248,11 @@ impl App {
                     &mut self.inference,
                     !self.undo_stack.is_empty(),
                     !self.redo_stack.is_empty(),
-                )
+                );
+                if actions.open_simulation {
+                    self.simulation.open = true;
+                }
+                simulation::window(ui.ctx(), &mut self.simulation);
             })
         };
         if let Some(egui_state) = self.egui_state.as_mut() {
@@ -1901,7 +1909,7 @@ fn main() {
     }
     if std::env::args().any(|a| a == "--help" || a == "-h") {
         println!(
-            "modes — offline 2D/3D/ND graphing calculator\n\n             Usage: modes [options]\n\n             Options:\n               --version, -V       print version and exit\n               --benchmark         run the 150-frame benchmark and exit\n               --preset ID         open a bundled preset by id\n               --domain D          override the 3D/ND cube domain\n               --view2d A,B,C,D    override the 2D view (xmin,xmax,ymin,ymax)\n               --rot4 A,B,C        set 4D rotation (xw,yw,zw degrees)\n               --shadow            render ND implicit expressions as full projections\n               --axes3 A,B,C       choose visible axes for N-D parametric surfaces\n               --slice-z N         set the 2D z slice\n               --slice-w N         set the ND w slice\n               --slice-q N         set the q slice\n               --slice-r N         set the r slice\n               --screenshot PATH   export the graph area and exit\n\n             Environment:\n               MODES_BACKEND=x11   force XWayland\n               MODES_PRESENT_MODE  mailbox | immediate | fifo | fifo-relaxed\n               MODES_GPU=NAME      choose a Vulkan adapter by name fragment\n               MODES_ALLOW_SOFTWARE=1  allow software adapters (diagnostics only)\n               MODES_FIXED_SCALE   pin the graph render scale\n               MODES_NO_TS=1       disable GPU timestamp queries"
+            "modes — offline 2D/3D/ND graphing calculator\n\n             Usage: modes [options]\n\n             Options:\n               --version, -V       print version and exit\n               --benchmark         run the 150-frame benchmark and exit\n               --preset ID         open a bundled preset by id\n               --domain D          override the 3D/ND cube domain\n               --view2d A,B,C,D    override the 2D view (xmin,xmax,ymin,ymax)\n               --rot4 A,B,C        set 4D rotation (xw,yw,zw degrees)\n               --shadow            render ND implicit expressions as full projections\n               --axes3 A,B,C       choose visible axes for N-D parametric surfaces\n               --slice-z N         set the 2D z slice\n               --slice-w N         set the ND w slice\n               --slice-q N         set the q slice\n               --slice-r N         set the r slice\n               --screenshot PATH   export the graph area and exit\n               --simulation        open the simulation workbench\n               --sim-model ID      open the workbench with a model\n               --sim-run           open the workbench and start the model\n\n             Environment:\n               MODES_BACKEND=x11   force XWayland\n               MODES_PRESENT_MODE  mailbox | immediate | fifo | fifo-relaxed\n               MODES_GPU=NAME      choose a Vulkan adapter by name fragment\n               MODES_ALLOW_SOFTWARE=1  allow software adapters (diagnostics only)\n               MODES_FIXED_SCALE   pin the graph render scale\n               MODES_NO_TS=1       disable GPU timestamp queries"
         );
         return;
     }
@@ -2027,6 +2035,19 @@ fn main() {
     }
     if let Some(value) = arg_f32("--slice-r") {
         app.state.settings.slice_r = value;
+    }
+    if std::env::args().any(|a| a == "--simulation") {
+        app.simulation.open = true;
+    }
+    if std::env::args().any(|a| a == "--sim-run") {
+        app.simulation.open = true;
+        app.simulation.running = true;
+    }
+    if let Some(i) = std::env::args().position(|a| a == "--sim-model") {
+        if let Some(id) = std::env::args().nth(i + 1) {
+            app.simulation.set_model(&id);
+            app.simulation.open = true;
+        }
     }
     if let Some(i) = std::env::args().position(|a| a == "--screenshot") {
         let path = std::env::args()

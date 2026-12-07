@@ -19,6 +19,7 @@ path = "src/main.rs"
 math = { path = "../math" }
 shader = { path = "../shader" }
 gpu = { path = "../gpu" }
+sim = { path = "../sim" }
 wgpu = { version = "30", default-features = false, features = ["vulkan", "wgsl"] }
 winit = "0.30.13"
 egui = { version = "0.37", features = ["default_fonts"] }
