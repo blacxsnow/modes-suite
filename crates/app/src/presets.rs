@@ -513,6 +513,23 @@ pub static PRESETS: &[Preset] = &[
         &["4d", "parametric", "projection"], &[
             e(r"(x,y,z,w)=((2+\cos(u))*\cos(v),(2+\cos(u))*\sin(v),\sin(u)*\cos(v/2),\sin(u)*\sin(v/2))", PURPLE),
         ], PresetView::DEFAULT.domain(3.5)),
+    preset!("hypersphere-5d", "5D hypersphere slices", Category::Projection, Mode::Three,
+        "A 4-sphere sliced by w and q.",
+        &["5d", "implicit", "slice"], &[e(r"x^2+y^2+z^2+w^2+q^2=1", GREEN)],
+        PresetView::DEFAULT.domain(2.0)),
+    preset!("hypersphere-6d", "6D hypersphere slices", Category::Projection, Mode::Three,
+        "A 5-sphere sliced by w, q and r.",
+        &["6d", "implicit", "slice"], &[e(r"x^2+y^2+z^2+w^2+q^2+r^2=1", PURPLE)],
+        PresetView::DEFAULT.domain(2.0)),
+    preset!("5d-wave", "5D wave", Category::Projection, Mode::Three,
+        "An explicit surface controlled by two hidden dimensions, w and q.",
+        &["5d", "surface", "slice"], &[e(r"z=\sin(x)\cos(y)\sin(w)\cos(q)", RED)],
+        PresetView::DEFAULT.domain(5.0)),
+    preset!("6d-surface", "6D parametric surface", Category::Projection, Mode::Three,
+        "A six-coordinate parametric surface. Choose which three axes are visible.",
+        &["6d", "parametric", "projection"], &[
+            e(r"(x,y,z,w,q,r)=(\cos(u),\sin(u),\cos(v),\sin(v),\sin(u+v),\cos(u-v))", BLUE),
+        ], PresetView::DEFAULT.domain(2.0)),
 ];
 
 pub fn find(id: &str) -> Option<&'static Preset> {

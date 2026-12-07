@@ -1256,8 +1256,10 @@ pub struct Parametric {
     pub x: Program,
     pub y: Program,
     pub z: Program,
-    /// Optional fourth coordinate for a 4D parametric surface.
+    /// Optional coordinates 4..6 for an N-D parametric surface.
     pub w: Option<Program>,
+    pub q: Option<Program>,
+    pub r: Option<Program>,
 }
 
 /// Parse `(x, y, z[, w]) = (f(u,v), g(u,v), h(u,v)[, k(u,v)])`.
@@ -1274,13 +1276,13 @@ pub fn compile_parametric(src: &str) -> Result<Parametric, String> {
         }
     }
     if !(s.starts_with('(') && s.ends_with(')')) {
-        return Err("parametric surface needs (f, g, h) or (f, g, h, k)".into());
+        return Err("parametric surface needs 3 to 6 components".into());
     }
     let inner = &s[1..s.len() - 1];
     let parts = split_top_bytes(inner, ",");
-    if !(3..=4).contains(&parts.len()) {
+    if !(3..=6).contains(&parts.len()) {
         return Err(format!(
-            "parametric surface needs 3 or 4 components, got {}",
+            "parametric surface needs 3 to 6 components, got {}",
             parts.len()
         ));
     }
@@ -1289,6 +1291,8 @@ pub fn compile_parametric(src: &str) -> Result<Parametric, String> {
         y: compile_uv(&parts[1])?,
         z: compile_uv(&parts[2])?,
         w: parts.get(3).map(|s| compile_uv(s)).transpose()?,
+        q: parts.get(4).map(|s| compile_uv(s)).transpose()?,
+        r: parts.get(5).map(|s| compile_uv(s)).transpose()?,
     })
 }
 

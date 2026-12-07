@@ -132,13 +132,15 @@ pub fn classify_source(src: &str) -> ExprKind {
             if rest.starts_with('=') {
                 let inner = &t[1..close];
                 let parts = math::split_top_level(inner, ",");
-                let lhs_tuple = (3..=4).contains(&parts.len())
+                let lhs_tuple = (3..=6).contains(&parts.len())
                     && parts.iter().all(|p| {
                         let p = p.trim();
                         p.eq_ignore_ascii_case("x")
                             || p.eq_ignore_ascii_case("y")
                             || p.eq_ignore_ascii_case("z")
                             || p.eq_ignore_ascii_case("w")
+                            || p.eq_ignore_ascii_case("q")
+                            || p.eq_ignore_ascii_case("r")
                     });
                 if lhs_tuple {
                     return ExprKind::Parametric;
@@ -343,6 +345,13 @@ pub struct Settings {
     /// Render implicit 4D surfaces as their full projection onto 3D.
     #[serde(default)]
     pub shadow4: bool,
+    /// Spatial coordinates mapped to the 3D view for N-D parametric surfaces.
+    #[serde(default = "default_axes3")]
+    pub axes3: [u8; 3],
+}
+
+fn default_axes3() -> [u8; 3] {
+    [0, 1, 2]
 }
 
 fn yes() -> bool {
@@ -377,6 +386,7 @@ impl Default for Settings {
             rot_zw: 0.0,
             rot_playing: false,
             shadow4: false,
+            axes3: default_axes3(),
         }
     }
 }
@@ -590,6 +600,7 @@ impl State {
                 self.settings.rot_yw,
                 self.settings.rot_zw,
             ],
+            axes3: self.settings.axes3,
         }
     }
 
@@ -702,11 +713,21 @@ impl State {
                             merge_slices(&mut self.used_slices, &w.uses);
                             self.has_parametric4 = true;
                         }
+                        if let Some(q) = &p.q {
+                            merge_slices(&mut self.used_slices, &q.uses);
+                            self.has_parametric4 = true;
+                        }
+                        if let Some(r) = &p.r {
+                            merge_slices(&mut self.used_slices, &r.uses);
+                            self.has_parametric4 = true;
+                        }
                         out.parametric.push(gpu::ParametricSpec {
                             x: p.x,
                             y: p.y,
                             z: p.z,
                             w: p.w,
+                            q: p.q,
+                            r: p.r,
                             u: e.u,
                             v: e.v,
                             color,

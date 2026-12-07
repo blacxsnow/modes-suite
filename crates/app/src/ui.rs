@@ -1144,8 +1144,35 @@ fn slice_panel(ui: &mut egui::Ui, state: &mut State, actions: &mut UiActions, mo
                         actions.save = true;
                     }
                 }
+
+                ui.add_space(4.0);
+                ui.strong("Visible axes");
+                for (slot, label) in [(0usize, "X"), (1, "Y"), (2, "Z")] {
+                    let mut value = state.settings.axes3[slot];
+                    let before = value;
+                    egui::ComboBox::from_id_salt(("axes3", slot))
+                        .selected_text(axis_name(value))
+                        .show_ui(ui, |ui| {
+                            for axis in 0..math::MAX_VARS as u8 {
+                                ui.selectable_value(&mut value, axis, axis_name(axis));
+                            }
+                        });
+                    if value != before {
+                        state.settings.axes3[slot] = value;
+                        actions.slice_dirty = true;
+                        actions.save = true;
+                    }
+                    let _ = label;
+                }
             }
         });
+}
+
+fn axis_name(axis: u8) -> &'static str {
+    math::SPATIAL_VARS
+        .get(axis as usize)
+        .map(|v| v.name())
+        .unwrap_or("x")
 }
 
 fn parameter_row(ui: &mut egui::Ui, state: &mut State, i: usize, actions: &mut UiActions) {

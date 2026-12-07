@@ -1878,7 +1878,7 @@ fn main() {
     }
     if std::env::args().any(|a| a == "--help" || a == "-h") {
         println!(
-            "modes — offline 3D/2D graphing calculator\n\n             Usage: modes [options]\n\n             Options:\n               --version, -V       print version and exit\n               --benchmark         run the 150-frame benchmark and exit\n               --preset ID         open a bundled preset by id\n               --domain D          override the 3D cube domain\n               --view2d A,B,C,D    override the 2D view (xmin,xmax,ymin,ymax)\n               --rot4 A,B,C        set 4D rotation (xw,yw,zw degrees)\n               --shadow            render 4D implicit expressions as projections\n               --slice-z N         set the 2D z slice\n               --slice-w N         set the w slice (3D and 2D)\n               --slice-q N         set the q slice\n               --slice-r N         set the r slice\n               --screenshot PATH   export the graph area and exit\n\n             Environment:\n               MODES_BACKEND=x11   force XWayland\n               MODES_PRESENT_MODE  mailbox | immediate | fifo | fifo-relaxed\n               MODES_GPU=NAME      choose a Vulkan adapter by name fragment\n               MODES_ALLOW_SOFTWARE=1  allow software adapters (diagnostics only)\n               MODES_FIXED_SCALE   pin the graph render scale\n               MODES_NO_TS=1       disable GPU timestamp queries"
+            "modes — offline 3D/2D graphing calculator\n\n             Usage: modes [options]\n\n             Options:\n               --version, -V       print version and exit\n               --benchmark         run the 150-frame benchmark and exit\n               --preset ID         open a bundled preset by id\n               --domain D          override the 3D cube domain\n               --view2d A,B,C,D    override the 2D view (xmin,xmax,ymin,ymax)\n               --rot4 A,B,C        set 4D rotation (xw,yw,zw degrees)\n               --shadow            render 4D implicit expressions as projections\n               --axes3 A,B,C       choose visible axes for N-D parametric surfaces\n               --slice-z N         set the 2D z slice\n               --slice-w N         set the w slice (3D and 2D)\n               --slice-q N         set the q slice\n               --slice-r N         set the r slice\n               --screenshot PATH   export the graph area and exit\n\n             Environment:\n               MODES_BACKEND=x11   force XWayland\n               MODES_PRESENT_MODE  mailbox | immediate | fifo | fifo-relaxed\n               MODES_GPU=NAME      choose a Vulkan adapter by name fragment\n               MODES_ALLOW_SOFTWARE=1  allow software adapters (diagnostics only)\n               MODES_FIXED_SCALE   pin the graph render scale\n               MODES_NO_TS=1       disable GPU timestamp queries"
         );
         return;
     }
@@ -1974,6 +1974,21 @@ fn main() {
         app.state.settings.rot_xw = values[0].to_radians();
         app.state.settings.rot_yw = values[1].to_radians();
         app.state.settings.rot_zw = values[2].to_radians();
+    }
+    if let Some(i) = std::env::args().position(|a| a == "--axes3") {
+        let Some(raw) = std::env::args().nth(i + 1) else {
+            eprintln!("modes: --axes3 requires a,b,c");
+            std::process::exit(2);
+        };
+        let values: Vec<u8> = raw
+            .split(',')
+            .filter_map(|part| part.trim().parse::<u8>().ok())
+            .collect();
+        if values.len() != 3 || values.iter().any(|v| *v as usize >= math::MAX_VARS) {
+            eprintln!("modes: invalid --axes3 value: {raw}");
+            std::process::exit(2);
+        }
+        app.state.settings.axes3 = [values[0], values[1], values[2]];
     }
     if std::env::args().any(|a| a == "--shadow") {
         app.state.settings.shadow4 = true;

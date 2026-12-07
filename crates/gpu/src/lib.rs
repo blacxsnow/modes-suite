@@ -27,8 +27,10 @@ pub struct ParametricSpec {
     pub x: math::Program,
     pub y: math::Program,
     pub z: math::Program,
-    /// Optional fourth coordinate for a 4D parametric surface.
+    /// Optional coordinates 4..6 for an N-D parametric surface.
     pub w: Option<math::Program>,
+    pub q: Option<math::Program>,
+    pub r: Option<math::Program>,
     pub u: [f32; 2],
     pub v: [f32; 2],
     pub color: [f32; 3],
@@ -69,6 +71,8 @@ pub struct SceneOptions {
     pub slice: [f32; 4],
     /// 4D rotation angles for parametric surfaces: XW, YW, ZW (radians).
     pub rotation4: [f32; 3],
+    /// Which spatial coordinates map to the 3D view for N-D parametric surfaces.
+    pub axes3: [u8; 3],
 }
 
 impl Default for SceneOptions {
@@ -86,6 +90,7 @@ impl Default for SceneOptions {
             point_size: 0.2,
             slice: [0.0; 4],
             rotation4: [0.0; 3],
+            axes3: [0, 1, 2],
         }
     }
 }
@@ -701,12 +706,13 @@ impl Renderer {
         let target_changed = options.render_height != self.options.render_height;
         let slice_changed = options.slice != self.options.slice;
         let rotation_changed = options.rotation4 != self.options.rotation4;
+        let axes_changed = options.axes3 != self.options.axes3;
         let new_domain = options.domain;
         self.options = options;
         if slice_changed {
             self.fields_dirty = true;
         }
-        if rotation_changed {
+        if rotation_changed || axes_changed {
             self.rebuild_parametric();
         }
         if domain_changed {
@@ -1143,6 +1149,7 @@ fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
             &self.parametric,
             params,
             self.options.rotation4,
+            self.options.axes3,
             self.options.domain,
         );
         if count == 0 {
@@ -2057,6 +2064,7 @@ fn build_parametric_vertices(
     specs: &[ParametricSpec],
     params: [f32; 8],
     rotation4: [f32; 3],
+    axes3: [u8; 3],
     domain: f32,
 ) -> (Vec<u8>, u32) {
     let p = params.map(|v| v as f64);
@@ -2072,9 +2080,20 @@ fn build_parametric_vertices(
     for spec in specs {
         let steps = n + 1;
         let has_w = spec.w.is_some();
+        let has_extra = spec.q.is_some() || spec.r.is_some();
+        let axis_drop = has_extra || (has_w && axes3 != [0, 1, 2]);
+        let rotate4 = has_w && !axis_drop;
+        let color_slot = if axis_drop {
+            [5usize, 4, 3]
+                .into_iter()
+                .find(|slot| !axes3.contains(&(*slot as u8)))
+                .unwrap_or(3)
+        } else {
+            3
+        };
         let mut grid: Vec<Option<([f64; 3], f64)>> = vec![None; steps * steps];
-        let mut wmin = f64::INFINITY;
-        let mut wmax = f64::NEG_INFINITY;
+        let mut cmin = f64::INFINITY;
+        let mut cmax = f64::NEG_INFINITY;
         for j in 0..steps {
             let tv = j as f64 / n as f64;
             let v = spec.v[0] as f64 + tv * (spec.v[1] - spec.v[0]) as f64;
@@ -2088,22 +2107,41 @@ fn build_parametric_vertices(
                     Some(program) => math::eval_program(program, [u, v, 0.0, 0.0], &p),
                     None => 0.0,
                 };
-                if x.is_finite() && y.is_finite() && z.is_finite() && w.is_finite() {
-                    let point = if has_w {
+                let q = match &spec.q {
+                    Some(program) => math::eval_program(program, [u, v, 0.0, 0.0], &p),
+                    None => 0.0,
+                };
+                let r = match &spec.r {
+                    Some(program) => math::eval_program(program, [u, v, 0.0, 0.0], &p),
+                    None => 0.0,
+                };
+                if x.is_finite()
+                    && y.is_finite()
+                    && z.is_finite()
+                    && w.is_finite()
+                    && q.is_finite()
+                    && r.is_finite()
+                {
+                    let coords = [x, y, z, w, q, r];
+                    let point = if axis_drop {
+                        [
+                            coords[(axes3[0] as usize).min(5)],
+                            coords[(axes3[1] as usize).min(5)],
+                            coords[(axes3[2] as usize).min(5)],
+                        ]
+                    } else if rotate4 {
                         math::project4(x, y, z, w, angles, 4.0)
                     } else {
                         [x, y, z]
                     };
-                    grid[j * steps + i] = Some((
-                        [point[0], point[1], point[2]],
-                        w,
-                    ));
-                    wmin = wmin.min(w);
-                    wmax = wmax.max(w);
+                    let color_coord = coords[color_slot];
+                    grid[j * steps + i] = Some((point, color_coord));
+                    cmin = cmin.min(color_coord);
+                    cmax = cmax.max(color_coord);
                 }
             }
         }
-        if has_w {
+        if has_w || has_extra {
             let max_abs = grid
                 .iter()
                 .flatten()
@@ -2119,9 +2157,9 @@ fn build_parametric_vertices(
                 }
             }
         }
-        let span = (wmax - wmin).max(1e-9);
-        let color_at = |w: f64| -> [f32; 4] {
-            if !has_w {
+        let span = (cmax - cmin).max(1e-9);
+        let color_at = |value: f64| -> [f32; 4] {
+            if !(has_w || has_extra) {
                 return [
                     spec.color[0],
                     spec.color[1],
@@ -2129,7 +2167,7 @@ fn build_parametric_vertices(
                     spec.alpha.clamp(0.0, 1.0),
                 ];
             }
-            let t = (((w - wmin) / span) as f32).clamp(0.0, 1.0);
+            let t = (((value - cmin) / span) as f32).clamp(0.0, 1.0);
             let accent = [1.0, 0.72, 0.12];
             let mix = |a: f32, b: f32| a + (b - a) * t * 0.8;
             [
