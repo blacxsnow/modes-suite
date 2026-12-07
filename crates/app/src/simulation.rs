@@ -428,7 +428,9 @@ impl Simulation {
 }
 
 fn suggested_record_stride(id: &str) -> u64 {
-    if id.starts_with("quantum.")
+    if id == "statmech.ising2d" {
+        1
+    } else if id.starts_with("quantum.")
         || id.starts_with("waves.")
         || id.starts_with("fluids.")
         || id.starts_with("thermo.")
@@ -452,6 +454,8 @@ fn suggested_dt(id: &str) -> f64 {
         0.005
     } else if id == "mechanics.nbody_gpu" {
         0.0005
+    } else if id == "statmech.ising2d" {
+        0.05
     } else {
         0.01
     }

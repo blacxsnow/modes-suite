@@ -68,9 +68,9 @@ Switching models always starts the new model paused.
 | Control systems | PID mass–spring, PID pendulum |
 | Thermodynamics | 2D heat equation |
 | Fluid mechanics | Potential flow past a cylinder, vortex dye advection, 2D incompressible Navier–Stokes |
-| Statistical mechanics | 2D Lennard-Jones molecular dynamics |
+| Statistical mechanics | 2D Lennard-Jones molecular dynamics, 2D Ising Monte Carlo |
 | Quantum mechanics | Infinite square well, 1D wave packet, 2D Schrödinger dynamics |
-| Optics | Thin-lens ray diagram |
+| Optics | Thin-lens ray diagram, double-slit diffraction |
 | Relativity | Minkowski light cone and boosted observer |
 | Solid mechanics | Euler–Bernoulli cantilever, 2D truss FEM, cantilever modes |
 | Mathematical modelling | Lorenz attractor, custom ODE system |

@@ -53,3 +53,86 @@ impl Model for ThinLens {
         f_frame
     }
 }
+
+/// Double-slit Fraunhofer intensity pattern.
+pub struct DoubleSlit;
+
+const DOUBLE_SLIT_PARAMS: &[ParamDef] = &[
+    ParamDef::new("wavelength", "wavelength", 0.0005, 0.0001, 0.002, 0.00001, "mm"),
+    ParamDef::new("separation", "slit separation", 0.004, 0.0005, 0.02, 0.0001, "mm"),
+    ParamDef::new("width", "slit width", 0.0008, 0.0001, 0.005, 0.0001, "mm"),
+    ParamDef::new("distance", "screen distance", 1.0, 0.1, 5.0, 0.05, "m"),
+    ParamDef::new("screen", "screen half-width", 0.05, 0.005, 0.2, 0.001, "m"),
+];
+
+impl Model for DoubleSlit {
+    fn info(&self) -> ModelInfo {
+        ModelInfo {
+            id: "optics.double_slit",
+            name: "Double-slit diffraction",
+            category: "Optics",
+            description: "Fraunhofer double-slit intensity pattern.",
+            state_names: &["phase"],
+            params: DOUBLE_SLIT_PARAMS,
+        }
+    }
+
+    fn initial(&self, _p: &Params) -> Vec<f64> {
+        vec![0.0]
+    }
+
+    fn derivative(&self, _t: f64, _y: &[f64], _p: &Params, dy: &mut [f64]) {
+        dy.fill(0.0);
+    }
+
+    fn observables(&self, _t: f64, _y: &[f64], p: &Params) -> Observables {
+        let lambda = p.get_or("wavelength", 0.0005);
+        let d = p.get_or("separation", 0.004);
+        let mut obs = Observables::default();
+        obs.set("fringe_spacing", lambda * p.get_or("distance", 1.0) / d.max(1e-12));
+        obs
+    }
+
+    fn render(&self, _t: f64, _y: &[f64], p: &Params) -> Frame {
+        let lambda = p.get_or("wavelength", 0.0005);
+        let d = p.get_or("separation", 0.004);
+        let a = p.get_or("width", 0.0008);
+        let l = p.get_or("distance", 1.0);
+        let screen = p.get_or("screen", 0.05);
+        let mut f = Frame::default();
+        let n = 240;
+        let mut prev = None;
+        let k = std::f64::consts::TAU / lambda;
+        for i in 0..=n {
+            let x = -screen + 2.0 * screen * i as f64 / n as f64;
+            let theta = (x / l).atan();
+            let beta = 0.5 * k * a * theta.sin();
+            let alpha = 0.5 * k * d * theta.sin();
+            let envelope = if beta.abs() < 1e-9 {
+                1.0
+            } else {
+                (beta.sin() / beta).powi(2)
+            };
+            let intensity = envelope * alpha.cos().powi(2);
+            let point = [x / screen, intensity, 0.0];
+            if let Some(prev) = prev {
+                f.line(prev, point, [199, 68, 64], 1.8);
+            }
+            prev = Some(point);
+        }
+        f.bounds = Some(([-1.05, -0.05, -1.0], [1.05, 1.1, 1.0]));
+        f
+    }
+}
+
+#[cfg(test)]
+mod double_slit_tests {
+    use super::*;
+    #[test]
+    fn fringe_spacing_is_positive() {
+        let m = DoubleSlit;
+        let p = Params::new();
+        let o = m.observables(0.0, &[0.0], &p);
+        assert!(o.values["fringe_spacing"] > 0.0);
+    }
+}

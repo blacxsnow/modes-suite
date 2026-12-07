@@ -19,8 +19,8 @@
 - GPU N-body compute kernel with CPU fallback and parity test.
 - 2D incompressible flow, 1D FDTD Maxwell, 2D Schrödinger dynamics, truss FEM,
   cantilever modes and a Lorenz attractor.
-- Harmonic oscillator, free rigid body, series RLC, infinite square well and
-  potential flow past a cylinder.
+- Harmonic oscillator, free rigid body, series RLC, infinite square well,
+  potential flow past a cylinder, 2D Ising Monte Carlo and double-slit diffraction.
 - ND graphing: `x y z w q r` spatial variables, slice controls,
   shadow projection, 4D parametric rotation/perspective and N-D visible axes.
 - Reproducible preset screenshots with `--preset`, `--domain`, `--view2d`,

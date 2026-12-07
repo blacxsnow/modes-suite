@@ -68,10 +68,10 @@ Model families currently included:
 - **Thermodynamics** — 2D heat diffusion
 - **Fluid mechanics** — potential flow past a cylinder, vortex advection and 2D
   incompressible Navier–Stokes
-- **Statistical mechanics** — Lennard-Jones molecular dynamics
+- **Statistical mechanics** — Lennard-Jones molecular dynamics and the 2D Ising model
 - **Quantum mechanics** — infinite square well, 1D wave packet and 2D
   Schrödinger dynamics
-- **Optics** — thin-lens ray diagram
+- **Optics** — thin-lens ray diagram and double-slit diffraction
 - **Relativity** — Minkowski light cone and boosted observer
 - **Solid mechanics** — Euler–Bernoulli cantilever, 2D truss FEM, cantilever modes
 - **Mathematical modelling** — Lorenz attractor and custom ODE systems

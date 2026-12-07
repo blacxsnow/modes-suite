@@ -8,6 +8,7 @@ pub mod fluids;
 pub mod flow;
 pub mod maxwell;
 pub mod nbody_gpu;
+pub mod ising;
 pub mod mechanics;
 pub mod optics;
 pub mod quantum_static;
@@ -44,8 +45,10 @@ pub fn all_models() -> Vec<Box<dyn Model>> {
         Box::new(control::PidMass),
         Box::new(control::PidPendulum),
         Box::new(optics::ThinLens),
+        Box::new(optics::DoubleSlit),
         Box::new(relativity::LightCone),
         Box::new(statmech::LennardJones2D),
+        Box::new(ising::Ising2D::default()),
         Box::new(solids::Cantilever),
         Box::new(solids::Truss2D),
         Box::new(solids::BeamModes),
