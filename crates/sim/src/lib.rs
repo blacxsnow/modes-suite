@@ -1,0 +1,19 @@
+//! Backend-independent simulation core.
+//!
+//! This crate owns numerical state, models, solvers, recording and diagnostics.
+//! It deliberately has no dependency on wgpu, egui or the graph renderer.
+
+pub mod model;
+pub mod models;
+pub mod record;
+pub mod rng;
+pub mod solver;
+pub mod spec;
+
+pub use model::{
+    Arrow, Circle, Frame, Label, Line, Model, ModelInfo, Observables, ParamDef, Params, Point,
+};
+pub use record::Recorder;
+pub use rng::Rng;
+pub use solver::{step, SolverConfig, SolverKind};
+pub use spec::SimulationSpec;
