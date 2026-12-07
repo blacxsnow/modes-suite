@@ -64,7 +64,7 @@ Model families currently included:
   pendulum, coupled oscillators, double pendulum, Foucault pendulum, bouncing
   ball, Hamiltonian Duffing oscillator, free rigid body, three-body gravity,
   512-particle GPU N-body
-- **Waves** — 1D string, 2D wave field, driven acoustic tube
+- **Waves** — 1D string, 2D wave field, driven acoustic tube, room modes
 - **Electromagnetism** — charges, field vectors, test-charge motion, series RLC,
   1D FDTD Maxwell
 - **Control** — PID mass–spring and PID pendulum
@@ -76,6 +76,9 @@ Model families currently included:
   Schrödinger dynamics
 - **Plasma physics** — cold electron plasma oscillation
 - **Nuclear physics** — two-stage radioactive decay chain
+- **Astrophysics** — Lane–Emden polytropic stellar structure
+- **Biomechanics** — single-joint muscle stiffness/damping model
+- **Numerical PDEs** — reusable finite-difference grids and Poisson solver
 - **Optics** — thin-lens ray diagram, double-slit diffraction and Gaussian beam
 - **Relativity** — Minkowski light cone, boosted observer, relativistic particle
   and Schwarzschild geodesic orbits

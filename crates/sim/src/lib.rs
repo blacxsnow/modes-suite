@@ -6,6 +6,7 @@
 pub mod analysis;
 pub mod expr;
 pub mod model;
+pub mod pde;
 pub mod models;
 pub mod presets;
 pub mod record;

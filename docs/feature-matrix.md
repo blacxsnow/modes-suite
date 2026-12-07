@@ -14,7 +14,7 @@ Modes is the native Rust + wgpu desktop app in `crates/app`.
 | Simulation workbench | ✓ model library, featured experiments, solvers, canvas, plots, diagnostics |
 | Custom ODE authoring | ✓ arbitrary-dimensional named states, parameters, expression derivatives |
 | ODE solvers | ✓ RK4, Euler, RK45, velocity Verlet, symplectic Euler, leapfrog, implicit Euler, implicit midpoint |
-| PDE models | ✓ heat, 1D/2D wave, vortex advection, incompressible 2D flow |
+| PDE models | ✓ heat, 1D/2D wave, vortex advection, incompressible 2D flow, Poisson |
 | FDTD electromagnetism | ✓ 1D Ez/Hy Maxwell solver |
 | FEM and modal analysis | ✓ 2D truss FEM, cantilever modes |
 | Monte Carlo | ✓ 2D Ising Metropolis updates |

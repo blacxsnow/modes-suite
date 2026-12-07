@@ -1,5 +1,7 @@
 pub mod acoustics;
+pub mod astrophysics;
 pub mod beams;
+pub mod biomechanics;
 pub mod chaos;
 pub mod contact;
 pub mod circuits;
@@ -20,7 +22,9 @@ pub mod mechanics;
 pub mod optics;
 pub mod quantum_static;
 pub mod plasma;
+pub mod poisson;
 pub mod rigid;
+pub mod room;
 pub mod relativity;
 pub mod relativity_dyn;
 pub mod solids;
@@ -35,8 +39,12 @@ pub fn all_models() -> Vec<Box<dyn Model>> {
         Box::new(mechanics::Harmonic),
         Box::new(hamiltonian::Duffing),
         Box::new(acoustics::AcousticTube),
+        Box::new(room::RoomModes),
+        Box::new(astrophysics::LaneEmden),
+        Box::new(biomechanics::MuscleJoint),
         Box::new(nuclear::DecayChain),
         Box::new(plasma::PlasmaOscillation),
+        Box::new(poisson::Poisson2D),
         Box::new(contact::BouncingBall),
         Box::new(frames::Foucault),
         Box::new(relativity_dyn::RelativisticParticle),

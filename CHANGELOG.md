@@ -27,6 +27,8 @@
 - Named-state arbitrary-dimensional ODE systems, Hamiltonian Duffing oscillator,
   driven acoustic tube, plasma oscillation and radioactive decay chain.
 - Schwarzschild geodesic orbits, Gaussian beam optics and JSON experiment reports.
+- Reusable finite-difference grid/Poisson solver, room modes, Lane–Emden
+  polytrope and a muscle–joint biomechanics model.
 - ND graphing: `x y z w q r` spatial variables, slice controls,
   shadow projection, 4D parametric rotation/perspective and N-D visible axes.
 - Arbitrary-dimensional named-state ODE authoring.

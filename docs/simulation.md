@@ -65,7 +65,7 @@ Switching models always starts the new model paused.
 |---|---|
 | Classical mechanics | Projectile, mass–spring–damper, simple pendulum, coupled oscillators, double pendulum, three-body gravity, 512-particle GPU N-body |
 | Celestial mechanics | Three-body figure-eight orbit |
-| Waves | 1D string, 2D wave equation, driven acoustic tube |
+| Waves | 1D string, 2D wave equation, driven acoustic tube, room modes |
 | Electromagnetism | Dipole field with a moving test charge, series RLC, 1D FDTD Maxwell |
 | Control systems | PID mass–spring, PID pendulum |
 | Thermodynamics | 2D heat equation |
@@ -75,10 +75,14 @@ Switching models always starts the new model paused.
 | Optics | Thin-lens ray diagram, double-slit diffraction, Gaussian beam |
 | Relativity | Minkowski light cone, boosted observer, relativistic particle, Schwarzschild geodesic |
 | Plasma physics | Cold electron plasma oscillation |
+| Astrophysics | Lane–Emden polytropic stellar structure |
+| Biomechanics | Single-joint muscle stiffness/damping model |
 | Nuclear physics | Two-stage radioactive decay chain |
 | Solid mechanics | Euler–Bernoulli cantilever, 2D truss FEM, cantilever modes |
-| Mathematical modelling | Lorenz attractor, arbitrary-dimensional named-state ODE system, six-state quick editor |
+| Mathematical modelling | Lorenz attractor, arbitrary-dimensional named-state ODE system, six-state quick editor, 2D Poisson solver |
 | Plasma physics | Cold electron plasma oscillation |
+| Astrophysics | Lane–Emden polytropic stellar structure |
+| Biomechanics | Single-joint muscle stiffness/damping model |
 | Nuclear physics | Two-stage radioactive decay chain |
 
 ## GPU compute
