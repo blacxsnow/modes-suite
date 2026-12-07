@@ -25,6 +25,8 @@ pub struct ParametricSpec {
     pub x: math::Program,
     pub y: math::Program,
     pub z: math::Program,
+    /// Optional fourth coordinate for a 4D parametric surface.
+    pub w: Option<math::Program>,
     pub u: [f32; 2],
     pub v: [f32; 2],
     pub color: [f32; 3],
@@ -63,6 +65,8 @@ pub struct SceneOptions {
     pub point_size: f32,
     /// Hidden-dimension slices: w, q, r, pad.
     pub slice: [f32; 4],
+    /// 4D rotation angles for parametric surfaces: XW, YW, ZW (radians).
+    pub rotation4: [f32; 3],
 }
 
 impl Default for SceneOptions {
@@ -79,6 +83,7 @@ impl Default for SceneOptions {
             ray_steps: 128,
             point_size: 0.2,
             slice: [0.0; 4],
+            rotation4: [0.0; 3],
         }
     }
 }
@@ -693,10 +698,14 @@ impl Renderer {
         let domain_changed = options.domain != self.options.domain;
         let target_changed = options.render_height != self.options.render_height;
         let slice_changed = options.slice != self.options.slice;
+        let rotation_changed = options.rotation4 != self.options.rotation4;
         let new_domain = options.domain;
         self.options = options;
         if slice_changed {
             self.fields_dirty = true;
+        }
+        if rotation_changed {
+            self.rebuild_parametric();
         }
         if domain_changed {
             self.camera.dist = new_domain * self.dist_factor;
@@ -1125,7 +1134,12 @@ fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
             return;
         }
         let params = self.current_params();
-        let (data, count) = build_parametric_vertices(&self.parametric, params);
+        let (data, count) = build_parametric_vertices(
+            &self.parametric,
+            params,
+            self.options.rotation4,
+            self.options.domain,
+        );
         if count == 0 {
             self.mesh_vertex = None;
             return;
@@ -2032,8 +2046,11 @@ fn camera_position(c: &Camera) -> [f32; 3] {
 fn build_parametric_vertices(
     specs: &[ParametricSpec],
     params: [f32; 8],
+    rotation4: [f32; 3],
+    domain: f32,
 ) -> (Vec<u8>, u32) {
     let p = params.map(|v| v as f64);
+    let angles = rotation4.map(|v| v as f64);
     let n = if specs.len() > 2 {
         56usize
     } else if specs.len() > 1 {
@@ -2044,7 +2061,10 @@ fn build_parametric_vertices(
     let mut verts: Vec<[f32; 10]> = Vec::new();
     for spec in specs {
         let steps = n + 1;
-        let mut grid: Vec<Option<[f32; 3]>> = vec![None; steps * steps];
+        let has_w = spec.w.is_some();
+        let mut grid: Vec<Option<([f64; 3], f64)>> = vec![None; steps * steps];
+        let mut wmin = f64::INFINITY;
+        let mut wmax = f64::NEG_INFINITY;
         for j in 0..steps {
             let tv = j as f64 / n as f64;
             let v = spec.v[0] as f64 + tv * (spec.v[1] - spec.v[0]) as f64;
@@ -2054,11 +2074,61 @@ fn build_parametric_vertices(
                 let x = math::eval_program(&spec.x, [u, v, 0.0, 0.0], &p);
                 let y = math::eval_program(&spec.y, [u, v, 0.0, 0.0], &p);
                 let z = math::eval_program(&spec.z, [u, v, 0.0, 0.0], &p);
-                if x.is_finite() && y.is_finite() && z.is_finite() {
-                    grid[j * steps + i] = Some([x as f32, y as f32, z as f32]);
+                let w = match &spec.w {
+                    Some(program) => math::eval_program(program, [u, v, 0.0, 0.0], &p),
+                    None => 0.0,
+                };
+                if x.is_finite() && y.is_finite() && z.is_finite() && w.is_finite() {
+                    let point = if has_w {
+                        math::project4(x, y, z, w, angles, 4.0)
+                    } else {
+                        [x, y, z]
+                    };
+                    grid[j * steps + i] = Some((
+                        [point[0], point[1], point[2]],
+                        w,
+                    ));
+                    wmin = wmin.min(w);
+                    wmax = wmax.max(w);
                 }
             }
         }
+        if has_w {
+            let max_abs = grid
+                .iter()
+                .flatten()
+                .map(|(point, _)| point[0].abs().max(point[1].abs()).max(point[2].abs()))
+                .fold(0.0_f64, f64::max);
+            let limit = (domain as f64 * 0.92).max(1e-3);
+            if max_abs > limit {
+                let fit = limit / max_abs;
+                for cell in grid.iter_mut().flatten() {
+                    cell.0[0] *= fit;
+                    cell.0[1] *= fit;
+                    cell.0[2] *= fit;
+                }
+            }
+        }
+        let span = (wmax - wmin).max(1e-9);
+        let color_at = |w: f64| -> [f32; 4] {
+            if !has_w {
+                return [
+                    spec.color[0],
+                    spec.color[1],
+                    spec.color[2],
+                    spec.alpha.clamp(0.0, 1.0),
+                ];
+            }
+            let t = (((w - wmin) / span) as f32).clamp(0.0, 1.0);
+            let accent = [1.0, 0.72, 0.12];
+            let mix = |a: f32, b: f32| a + (b - a) * t * 0.8;
+            [
+                mix(spec.color[0], accent[0]),
+                mix(spec.color[1], accent[1]),
+                mix(spec.color[2], accent[2]),
+                spec.alpha.clamp(0.0, 1.0),
+            ]
+        };
         let idx = |i: usize, j: usize| j * steps + i;
         for j in 0..n {
             for i in 0..n {
@@ -2068,15 +2138,39 @@ fn build_parametric_vertices(
                     grid[idx(i + 1, j + 1)],
                     grid[idx(i, j + 1)],
                 );
-                let (Some(a), Some(b), Some(c), Some(d)) = (a, b, c, d) else {
+                let (Some((a, _)), Some((b, _)), Some((c, _)), Some((d, _))) =
+                    (a, b, c, d)
+                else {
                     continue;
                 };
+                let a = a.map(|v| v as f32);
+                let b = b.map(|v| v as f32);
+                let c = c.map(|v| v as f32);
+                let d = d.map(|v| v as f32);
                 let ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
                 let ad = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
                 let nrm = normalize(cross(ab, ad));
-                let col = [spec.color[0], spec.color[1], spec.color[2], spec.alpha.clamp(0.0, 1.0)];
-                for [px, py, pz] in [a, b, c, a, c, d] {
-                    verts.push([px, py, pz, nrm[0], nrm[1], nrm[2], col[0], col[1], col[2], col[3]]);
+                for (point, raw_w) in [
+                    (a, grid[idx(i, j)].unwrap().1),
+                    (b, grid[idx(i + 1, j)].unwrap().1),
+                    (c, grid[idx(i + 1, j + 1)].unwrap().1),
+                    (a, grid[idx(i, j)].unwrap().1),
+                    (c, grid[idx(i + 1, j + 1)].unwrap().1),
+                    (d, grid[idx(i, j + 1)].unwrap().1),
+                ] {
+                    let col = color_at(raw_w);
+                    verts.push([
+                        point[0],
+                        point[1],
+                        point[2],
+                        nrm[0],
+                        nrm[1],
+                        nrm[2],
+                        col[0],
+                        col[1],
+                        col[2],
+                        col[3],
+                    ]);
                 }
             }
         }

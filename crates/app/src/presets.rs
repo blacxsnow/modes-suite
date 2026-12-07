@@ -503,6 +503,16 @@ pub static PRESETS: &[Preset] = &[
         "A 3-sphere sliced to a 2D circle; change z and w to see the radius change.",
         &["4d", "implicit", "slice"], &[e(r"x^2+y^2+z^2+w^2=1", PURPLE)],
         PresetView::DEFAULT.view2d(View2D { xmin: -1.6, xmax: 1.6, ymin: -1.2, ymax: 1.2 })),
+    preset!("4d-torus", "4D torus", Category::Projection, Mode::Three,
+        "A torus living in 4D, rotated and projected into 3D. Use the 4D rotation sliders.",
+        &["4d", "parametric", "projection"], &[
+            e(r"(x,y,z,w)=((3+\cos(v))*\cos(u),(3+\cos(v))*\sin(u),\sin(v)*\cos(u),\sin(v)*\sin(u))", ORANGE),
+        ], PresetView::DEFAULT.domain(4.0)),
+    preset!("4d-klein", "Klein bottle in 4D", Category::Projection, Mode::Three,
+        "A Klein bottle immersed in 4D and projected into 3D.",
+        &["4d", "parametric", "projection"], &[
+            e(r"(x,y,z,w)=((2+\cos(u))*\cos(v),(2+\cos(u))*\sin(v),\sin(u)*\cos(v/2),\sin(u)*\sin(v/2))", PURPLE),
+        ], PresetView::DEFAULT.domain(3.5)),
 ];
 
 pub fn find(id: &str) -> Option<&'static Preset> {

@@ -402,6 +402,7 @@ fn parametric_surface_renders() {
         x: p.x,
         y: p.y,
         z: p.z,
+        w: None,
         u: [0.0, std::f32::consts::PI],
         v: [0.0, std::f32::consts::TAU],
         color: [0.9, 0.1, 0.1],

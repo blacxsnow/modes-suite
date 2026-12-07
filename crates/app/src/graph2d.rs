@@ -385,12 +385,31 @@ fn draw_parametric_xy(
     v: [f32; 2],
     hidden: Hidden,
     params: &[f64; 8],
+    rotation4: [f64; 3],
 ) {
     let Ok(p) = math::compile_parametric(source) else {
         return;
     };
     let n = 28usize;
     let stroke = Stroke::new(1.6, color);
+    let eval_xy = |uu: f64, vv: f64| -> Option<(f64, f64)> {
+        let x = hidden.eval(&p.x, uu, vv, 0.0, params);
+        let y = hidden.eval(&p.y, uu, vv, 0.0, params);
+        if !x.is_finite() || !y.is_finite() {
+            return None;
+        }
+        if let Some(wp) = &p.w {
+            let z = hidden.eval(&p.z, uu, vv, 0.0, params);
+            let w = hidden.eval(wp, uu, vv, 0.0, params);
+            if !z.is_finite() || !w.is_finite() {
+                return None;
+            }
+            let q = math::project4(x, y, z, w, rotation4, 4.0);
+            Some((q[0], q[1]))
+        } else {
+            Some((x, y))
+        }
+    };
     for i in 0..=n {
         let tu = i as f64 / n as f64;
         let uu = u[0] as f64 + tu * (u[1] - u[0]) as f64;
@@ -398,16 +417,14 @@ fn draw_parametric_xy(
         for j in 0..=n {
             let tvin = j as f64 / n as f64;
             let vv = v[0] as f64 + tvin * (v[1] - v[0]) as f64;
-            let x = hidden.eval(&p.x, uu, vv, 0.0, params);
-            let y = hidden.eval(&p.y, uu, vv, 0.0, params);
-            if !x.is_finite() || !y.is_finite() {
+            let Some((x, y)) = eval_xy(uu, vv) else {
                 if run.len() >= 2 {
                     painter.add(egui::Shape::line(std::mem::take(&mut run), stroke));
                 } else {
                     run.clear();
                 }
                 continue;
-            }
+            };
             run.push(Pos2::new(map.sx(x as f32), map.sy(y as f32)));
         }
         if run.len() >= 2 {
@@ -421,16 +438,14 @@ fn draw_parametric_xy(
         for i in 0..=n {
             let tu = i as f64 / n as f64;
             let uu = u[0] as f64 + tu * (u[1] - u[0]) as f64;
-            let x = hidden.eval(&p.x, uu, vv, 0.0, params);
-            let y = hidden.eval(&p.y, uu, vv, 0.0, params);
-            if !x.is_finite() || !y.is_finite() {
+            let Some((x, y)) = eval_xy(uu, vv) else {
                 if run.len() >= 2 {
                     painter.add(egui::Shape::line(std::mem::take(&mut run), stroke));
                 } else {
                     run.clear();
                 }
                 continue;
-            }
+            };
             run.push(Pos2::new(map.sx(x as f32), map.sy(y as f32)));
         }
         if run.len() >= 2 {
@@ -754,6 +769,11 @@ fn draw_implicit_region(
 fn draw_curves(painter: &Painter, map: &Map, state: &State) {
     let params: [f64; 8] = state.params;
     let hidden = Hidden::from_state(state);
+    let rotation4 = [
+        state.settings.rot_xw as f64,
+        state.settings.rot_yw as f64,
+        state.settings.rot_zw as f64,
+    ];
     let clip = map.rect.expand(8.0);
 
     let mut exprs = Vec::new();
@@ -782,7 +802,9 @@ fn draw_curves(painter: &Painter, map: &Map, state: &State) {
                 continue;
             }
             ExprKind::Parametric => {
-                draw_parametric_xy(painter, map, &main, color, e.u, e.v, hidden, &params);
+                draw_parametric_xy(
+                    painter, map, &main, color, e.u, e.v, hidden, &params, rotation4,
+                );
                 continue;
             }
             ExprKind::Surface => {}

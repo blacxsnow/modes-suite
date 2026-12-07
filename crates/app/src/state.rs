@@ -128,16 +128,17 @@ pub fn classify_source(src: &str) -> ExprKind {
     if t.starts_with('(') {
         if let Some(close) = math::matching_paren(t, 0) {
             let rest = t[close + 1..].trim_start();
-            // `(x,y,z) = (...)` or a bare 3-tuple using u/v.
+            // `(x,y,z[,w]) = (...)` or a bare tuple using u/v.
             if rest.starts_with('=') {
                 let inner = &t[1..close];
                 let parts = math::split_top_level(inner, ",");
-                let lhs_tuple = parts.len() == 3
+                let lhs_tuple = (3..=4).contains(&parts.len())
                     && parts.iter().all(|p| {
                         let p = p.trim();
                         p.eq_ignore_ascii_case("x")
                             || p.eq_ignore_ascii_case("y")
                             || p.eq_ignore_ascii_case("z")
+                            || p.eq_ignore_ascii_case("w")
                     });
                 if lhs_tuple {
                     return ExprKind::Parametric;
@@ -330,6 +331,15 @@ pub struct Settings {
     pub slice_w_playing: bool,
     #[serde(default = "one")]
     pub slice_w_dir: f32,
+    /// 4D rotation angles (radians) for parametric surfaces.
+    #[serde(default)]
+    pub rot_xw: f32,
+    #[serde(default)]
+    pub rot_yw: f32,
+    #[serde(default)]
+    pub rot_zw: f32,
+    #[serde(default)]
+    pub rot_playing: bool,
 }
 
 fn yes() -> bool {
@@ -359,6 +369,10 @@ impl Default for Settings {
             slice_r: 0.0,
             slice_w_playing: false,
             slice_w_dir: 1.0,
+            rot_xw: 0.0,
+            rot_yw: 0.0,
+            rot_zw: 0.0,
+            rot_playing: false,
         }
     }
 }
@@ -392,6 +406,9 @@ pub struct State {
     /// Spatial dimensions referenced by any visible expression (x,y,z,w,q,r).
     #[serde(skip)]
     pub used_slices: [bool; math::MAX_VARS],
+    /// True when a visible expression is a 4D parametric surface.
+    #[serde(skip)]
+    pub has_parametric4: bool,
 }
 
 impl Default for State {
@@ -412,6 +429,7 @@ impl Default for State {
             dismissed_params: [false; 8],
             scene_ids: Vec::new(),
             used_slices: [false; math::MAX_VARS],
+            has_parametric4: false,
         };
         s.add_expr_with("z=\\sin(x)\\cos(y)", PALETTE[0]);
         s.add_expr_with("x^2+y^2+z^2=4", PALETTE[1]);
@@ -563,6 +581,11 @@ impl State {
                 self.settings.slice_r,
                 0.0,
             ],
+            rotation4: [
+                self.settings.rot_xw,
+                self.settings.rot_yw,
+                self.settings.rot_zw,
+            ],
         }
     }
 
@@ -578,6 +601,7 @@ impl State {
         self.defined_mask = [false; 8];
         self.scene_ids = Vec::new();
         self.used_slices = [false; math::MAX_VARS];
+        self.has_parametric4 = false;
         let mut exprs: Vec<Expr> = Vec::new();
         self.for_each_expr(|e| exprs.push(e.clone()));
         for e in exprs {
@@ -670,10 +694,15 @@ impl State {
                         merge_slices(&mut self.used_slices, &p.x.uses);
                         merge_slices(&mut self.used_slices, &p.y.uses);
                         merge_slices(&mut self.used_slices, &p.z.uses);
+                        if let Some(w) = &p.w {
+                            merge_slices(&mut self.used_slices, &w.uses);
+                            self.has_parametric4 = true;
+                        }
                         out.parametric.push(gpu::ParametricSpec {
                             x: p.x,
                             y: p.y,
                             z: p.z,
+                            w: p.w,
                             u: e.u,
                             v: e.v,
                             color,
@@ -895,6 +924,7 @@ pub fn parse_state(text: &str) -> Option<State> {
     s.dismissed_params = [false; 8];
     s.scene_ids = Vec::new();
     s.used_slices = [false; math::MAX_VARS];
+    s.has_parametric4 = false;
     s.sanitize_params();
     Some(s)
 }

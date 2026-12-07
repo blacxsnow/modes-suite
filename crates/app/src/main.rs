@@ -966,6 +966,16 @@ impl App {
                 graph.set_options(options);
             }
         }
+        if self.state.settings.rot_playing {
+            self.state.settings.rot_xw =
+                (self.state.settings.rot_xw + 0.004).rem_euclid(std::f32::consts::TAU);
+            self.state.settings.rot_yw =
+                (self.state.settings.rot_yw + 0.012).rem_euclid(std::f32::consts::TAU);
+            let options = self.state.gpu_options();
+            if let Some(graph) = self.graph.as_mut() {
+                graph.set_options(options);
+            }
+        }
     }
 
     fn undo(&mut self) {
@@ -1868,7 +1878,7 @@ fn main() {
     }
     if std::env::args().any(|a| a == "--help" || a == "-h") {
         println!(
-            "modes — offline 3D/2D graphing calculator\n\n             Usage: modes [options]\n\n             Options:\n               --version, -V       print version and exit\n               --benchmark         run the 150-frame benchmark and exit\n               --preset ID         open a bundled preset by id\n               --domain D          override the 3D cube domain\n               --view2d A,B,C,D    override the 2D view (xmin,xmax,ymin,ymax)\n               --slice-z N         set the 2D z slice\n               --slice-w N         set the w slice (3D and 2D)\n               --slice-q N         set the q slice\n               --slice-r N         set the r slice\n               --screenshot PATH   export the graph area and exit\n\n             Environment:\n               MODES_BACKEND=x11   force XWayland\n               MODES_PRESENT_MODE  mailbox | immediate | fifo | fifo-relaxed\n               MODES_GPU=NAME      choose a Vulkan adapter by name fragment\n               MODES_ALLOW_SOFTWARE=1  allow software adapters (diagnostics only)\n               MODES_FIXED_SCALE   pin the graph render scale\n               MODES_NO_TS=1       disable GPU timestamp queries"
+            "modes — offline 3D/2D graphing calculator\n\n             Usage: modes [options]\n\n             Options:\n               --version, -V       print version and exit\n               --benchmark         run the 150-frame benchmark and exit\n               --preset ID         open a bundled preset by id\n               --domain D          override the 3D cube domain\n               --view2d A,B,C,D    override the 2D view (xmin,xmax,ymin,ymax)\n               --rot4 A,B,C        set 4D rotation (xw,yw,zw degrees)\n               --slice-z N         set the 2D z slice\n               --slice-w N         set the w slice (3D and 2D)\n               --slice-q N         set the q slice\n               --slice-r N         set the r slice\n               --screenshot PATH   export the graph area and exit\n\n             Environment:\n               MODES_BACKEND=x11   force XWayland\n               MODES_PRESENT_MODE  mailbox | immediate | fifo | fifo-relaxed\n               MODES_GPU=NAME      choose a Vulkan adapter by name fragment\n               MODES_ALLOW_SOFTWARE=1  allow software adapters (diagnostics only)\n               MODES_FIXED_SCALE   pin the graph render scale\n               MODES_NO_TS=1       disable GPU timestamp queries"
         );
         return;
     }
@@ -1947,6 +1957,23 @@ fn main() {
             ymin: values[2],
             ymax: values[3],
         };
+    }
+    if let Some(i) = std::env::args().position(|a| a == "--rot4") {
+        let Some(raw) = std::env::args().nth(i + 1) else {
+            eprintln!("modes: --rot4 requires xw,yw,zw in degrees");
+            std::process::exit(2);
+        };
+        let values: Vec<f32> = raw
+            .split(',')
+            .filter_map(|part| part.trim().parse::<f32>().ok())
+            .collect();
+        if values.len() != 3 {
+            eprintln!("modes: invalid --rot4 value: {raw}");
+            std::process::exit(2);
+        }
+        app.state.settings.rot_xw = values[0].to_radians();
+        app.state.settings.rot_yw = values[1].to_radians();
+        app.state.settings.rot_zw = values[2].to_radians();
     }
     if let Some(value) = arg_f32("--slice-z") {
         app.state.settings.slice_z = value;

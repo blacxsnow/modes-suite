@@ -952,6 +952,25 @@ pub fn vars_at(
     [x, y, z, w, q, r, t]
 }
 
+/// Rotate a 4D point in the XW, YW and ZW planes, in that order.
+pub fn rotate4(x: f64, y: f64, z: f64, w: f64, angles: [f64; 3]) -> [f64; 4] {
+    let (ca, sa) = (angles[0].cos(), angles[0].sin());
+    let (x1, w1) = (x * ca - w * sa, x * sa + w * ca);
+    let (cb, sb) = (angles[1].cos(), angles[1].sin());
+    let (y1, w2) = (y * cb - w1 * sb, y * sb + w1 * cb);
+    let (cc, sc) = (angles[2].cos(), angles[2].sin());
+    let (z1, w3) = (z * cc - w2 * sc, z * sc + w2 * cc);
+    [x1, y1, z1, w3]
+}
+
+/// Project a rotated 4D point into 3D with a simple perspective divide.
+pub fn project4(x: f64, y: f64, z: f64, w: f64, angles: [f64; 3], depth: f64) -> [f64; 3] {
+    let [rx, ry, rz, rw] = rotate4(x, y, z, w, angles);
+    let denom = (depth - rw).max(depth * 0.15);
+    let scale = depth / denom;
+    [rx * scale, ry * scale, rz * scale]
+}
+
 pub fn param_names(c: &Compiled) -> Vec<char> {
     let mut out = Vec::new();
     for op in &c.program.ops {
@@ -1237,9 +1256,12 @@ pub struct Parametric {
     pub x: Program,
     pub y: Program,
     pub z: Program,
+    /// Optional fourth coordinate for a 4D parametric surface.
+    pub w: Option<Program>,
 }
 
-/// Parse `(x, y, z) = (f(u,v), g(u,v), h(u,v))` (the lhs tuple is optional).
+/// Parse `(x, y, z[, w]) = (f(u,v), g(u,v), h(u,v)[, k(u,v)])`.
+/// The lhs tuple is optional.
 pub fn compile_parametric(src: &str) -> Result<Parametric, String> {
     let mut s = src.trim();
     // Strip an optional `(x,y,z) =` prefix.
@@ -1252,13 +1274,13 @@ pub fn compile_parametric(src: &str) -> Result<Parametric, String> {
         }
     }
     if !(s.starts_with('(') && s.ends_with(')')) {
-        return Err("parametric surface needs (f, g, h)".into());
+        return Err("parametric surface needs (f, g, h) or (f, g, h, k)".into());
     }
     let inner = &s[1..s.len() - 1];
     let parts = split_top_bytes(inner, ",");
-    if parts.len() != 3 {
+    if !(3..=4).contains(&parts.len()) {
         return Err(format!(
-            "parametric surface needs 3 components, got {}",
+            "parametric surface needs 3 or 4 components, got {}",
             parts.len()
         ));
     }
@@ -1266,6 +1288,7 @@ pub fn compile_parametric(src: &str) -> Result<Parametric, String> {
         x: compile_uv(&parts[0])?,
         y: compile_uv(&parts[1])?,
         z: compile_uv(&parts[2])?,
+        w: parts.get(3).map(|s| compile_uv(s)).transpose()?,
     })
 }
 

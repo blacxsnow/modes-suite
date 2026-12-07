@@ -1033,7 +1033,7 @@ fn slice_panel(ui: &mut egui::Ui, state: &mut State, actions: &mut UiActions, mo
         Mode::Three => &[3, 4, 5], // w, q, r
         Mode::Two => &[2, 3, 4, 5], // z, w, q, r
     };
-    if !hidden.iter().any(|i| state.used_slices[*i]) {
+    if !hidden.iter().any(|i| state.used_slices[*i]) && !state.has_parametric4 {
         return;
     }
     ui.add_space(6.0);
@@ -1092,6 +1092,41 @@ fn slice_panel(ui: &mut egui::Ui, state: &mut State, actions: &mut UiActions, mo
                         actions.save = true;
                     }
                 });
+            }
+
+            if state.has_parametric4 {
+                ui.add_space(4.0);
+                ui.strong("4D rotation");
+                let mut xw = state.settings.rot_xw.to_degrees();
+                let mut yw = state.settings.rot_yw.to_degrees();
+                let mut zw = state.settings.rot_zw.to_degrees();
+                let mut changed = false;
+                changed |= ui
+                    .add(egui::Slider::new(&mut xw, -180.0..=180.0).text("XW"))
+                    .changed();
+                changed |= ui
+                    .add(egui::Slider::new(&mut yw, -180.0..=180.0).text("YW"))
+                    .changed();
+                changed |= ui
+                    .add(egui::Slider::new(&mut zw, -180.0..=180.0).text("ZW"))
+                    .changed();
+                if changed {
+                    state.settings.rot_xw = xw.to_radians();
+                    state.settings.rot_yw = yw.to_radians();
+                    state.settings.rot_zw = zw.to_radians();
+                    state.settings.rot_playing = false;
+                    actions.slice_dirty = true;
+                    actions.save = true;
+                }
+                let playing = state.settings.rot_playing;
+                if ui
+                    .checkbox(&mut state.settings.rot_playing, "spin")
+                    .changed()
+                {
+                    if state.settings.rot_playing && !playing {
+                        actions.save = true;
+                    }
+                }
             }
         });
 }
