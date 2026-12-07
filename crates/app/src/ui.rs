@@ -103,6 +103,7 @@ pub fn expr_field_id(id: u64) -> egui::Id {
 pub fn build(
     root: &mut egui::Ui,
     state: &mut State,
+    simulation: &mut crate::simulation::Simulation,
     graph: &Renderer,
     errors: &[(u64, String)],
     diag: &Diagnostics,
@@ -244,6 +245,14 @@ pub fn build(
                 });
             });
         });
+
+    if actions.open_simulation {
+        simulation.open = true;
+    }
+    if simulation.open {
+        crate::simulation::show(root, simulation);
+        return;
+    }
 
     // --------------------------------------------------------------- sidebar
     egui::Panel::left("sidebar")

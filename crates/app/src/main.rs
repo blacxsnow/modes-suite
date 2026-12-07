@@ -1152,8 +1152,9 @@ impl App {
         }
         self.animate_params(now);
         self.simulation.advance(dt as f64);
+        let graph_active = !self.simulation.open;
 
-        if self.state.mode.is_3d() {
+        if graph_active && self.state.mode.is_3d() {
             let w = (self.graph_rect.width() * self.egui_ppp).round().max(1.0) as u32;
             let h = (self.graph_rect.height() * self.egui_ppp).round().max(1.0) as u32;
             graph.resize(w, h);
@@ -1172,7 +1173,7 @@ impl App {
             });
             self.diag.bench_running = true;
         }
-        if self.state.mode.is_3d() {
+        if graph_active && self.state.mode.is_3d() {
             if let Err(err) = graph.render(now.duration_since(self.start).as_secs_f32()) {
                 self.status = format!("render: {err}");
             }
@@ -1187,7 +1188,7 @@ impl App {
         } else {
             "2D".into()
         };
-        if self.state.mode.is_3d() {
+        if graph_active && self.state.mode.is_3d() {
             self.sync_texture();
         }
         self.present(now);
@@ -1232,6 +1233,7 @@ impl App {
                 ui::build(
                     ui,
                     &mut self.state,
+                    &mut self.simulation,
                     graph,
                     &self.errors,
                     &self.diag,
@@ -1249,10 +1251,6 @@ impl App {
                     !self.undo_stack.is_empty(),
                     !self.redo_stack.is_empty(),
                 );
-                if actions.open_simulation {
-                    self.simulation.open = true;
-                }
-                simulation::window(ui.ctx(), &mut self.simulation);
             })
         };
         if let Some(egui_state) = self.egui_state.as_mut() {

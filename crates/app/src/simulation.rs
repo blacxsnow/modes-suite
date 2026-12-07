@@ -35,6 +35,7 @@ pub struct Simulation {
     pub ghost: Option<Frame>,
     pub snapshot: Option<(f64, Vec<f64>)>,
     pub csv_status: Option<String>,
+    pub csv_status_at: Option<std::time::Instant>,
     pub sweep_param: String,
     pub sweep_metric: String,
     pub sweep_min: f64,
@@ -78,6 +79,7 @@ impl Default for Simulation {
             ghost: None,
             snapshot: None,
             csv_status: None,
+            csv_status_at: None,
             sweep_param: String::new(),
             sweep_metric: "energy".into(),
             sweep_min: 0.0,
@@ -269,8 +271,14 @@ impl Simulation {
             text.push('\n');
         }
         match std::fs::write(&path, text) {
-            Ok(()) => self.csv_status = Some(format!("Saved {}", path.display())),
-            Err(err) => self.csv_status = Some(format!("CSV failed: {err}")),
+            Ok(()) => {
+                self.csv_status = Some(format!("Saved {}", path.display()));
+                self.csv_status_at = Some(std::time::Instant::now());
+            }
+            Err(err) => {
+                self.csv_status = Some(format!("CSV failed: {err}"));
+                self.csv_status_at = Some(std::time::Instant::now());
+            }
         }
     }
 
@@ -375,51 +383,33 @@ fn suggested_dt(id: &str) -> f64 {
     }
 }
 
-pub fn window(ctx: &egui::Context, sim: &mut Simulation) {
-    if !sim.open {
-        return;
-    }
-    let mut open = sim.open;
-    let screen = ctx.content_rect().size();
-    let size = egui::vec2(
-        (screen.x - 40.0).clamp(680.0, 1120.0),
-        (screen.y - 40.0).clamp(520.0, 820.0),
-    );
-    egui::Window::new("Simulation workbench")
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(true)
-        .default_size(size)
-        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-        .show(ctx, |ui| {
-            top_bar(ui, sim);
-            ui.separator();
-            ui.horizontal_top(|ui| {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(310.0, ui.available_height()),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        egui::ScrollArea::vertical()
-                            .id_salt("sim_controls")
-                            .show(ui, |ui| controls(ui, sim));
-                    },
-                );
-                ui.separator();
-                ui.vertical(|ui| {
-                    canvas(ui, sim);
-                    ui.separator();
-                    plots(ui, sim);
-                });
-            });
+pub fn show(root: &mut egui::Ui, sim: &mut Simulation) {
+    egui::Panel::left("simulation_sidebar")
+        .resizable(false)
+        .exact_size(340.0)
+        .show(root, |ui| {
+            ui.add_space(4.0);
+            egui::ScrollArea::vertical()
+                .id_salt("sim_controls")
+                .auto_shrink([false, false])
+                .show(ui, |ui| controls(ui, sim));
         });
-    sim.open = open;
-    if !open {
-        sim.running = false;
-    }
+    egui::CentralPanel::default().show(root, |ui| {
+        top_bar(ui, sim);
+        ui.separator();
+        canvas(ui, sim);
+        ui.separator();
+        plots(ui, sim);
+    });
 }
 
 fn top_bar(ui: &mut egui::Ui, sim: &mut Simulation) {
     ui.horizontal(|ui| {
+        if ui.button("← Graph").on_hover_text("Return to the graphing workspace").clicked() {
+            sim.open = false;
+            sim.running = false;
+        }
+        ui.separator();
         let run_label = if sim.running { "Pause" } else { "Run" };
         if ui.button(run_label).clicked() {
             sim.running = !sim.running;
@@ -434,7 +424,8 @@ fn top_bar(ui: &mut egui::Ui, sim: &mut Simulation) {
         ui.separator();
         ui.label("speed");
         ui.add(egui::Slider::new(&mut sim.speed, 0.05..=8.0).logarithmic(true));
-        ui.separator();
+    });
+    ui.horizontal_wrapped(|ui| {
         if ui.button("Save A").on_hover_text("Save the current state as comparison A").clicked() {
             sim.save_ghost();
         }
@@ -457,50 +448,76 @@ fn top_bar(ui: &mut egui::Ui, sim: &mut Simulation) {
         ui.separator();
         ui.monospace(format!("t = {:.4}", sim.time));
         ui.monospace(format!("{} steps", sim.steps));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if let Some(msg) = &sim.csv_status {
-                ui.weak(msg);
-            } else {
-                ui.weak(&sim.status);
+    });
+    let status = sim
+        .csv_status
+        .as_ref()
+        .filter(|_| sim.csv_status_at.map(|t| t.elapsed().as_secs_f32() < 6.0).unwrap_or(false))
+        .cloned();
+    ui.horizontal(|ui| {
+        if let Some(msg) = status {
+            ui.weak(msg);
+            if ui.small_button("dismiss").clicked() {
+                sim.csv_status = None;
+                sim.csv_status_at = None;
             }
-        });
+        } else {
+            sim.csv_status = None;
+            sim.csv_status_at = None;
+            ui.weak(&sim.status);
+        }
     });
 }
 
 fn controls(ui: &mut egui::Ui, sim: &mut Simulation) {
     let models = sim::models::all_models();
     let current = sim.info();
-    ui.collapsing("Featured experiments", |ui| {
-        for preset in sim::PRESETS {
-            if ui.button(preset.name).clicked() {
-                sim.apply_preset(preset);
-            }
-        }
-    });
-    let mut selected: Option<&'static str> = None;
-    egui::CollapsingHeader::new(format!("Model library — {}", current.name))
-        .default_open(true)
-        .show(ui, |ui| {
-            let mut categories: std::collections::BTreeMap<&'static str, Vec<ModelInfo>> =
-                std::collections::BTreeMap::new();
-            for model in &models {
-                categories.entry(model.info().category).or_default().push(model.info());
-            }
-            for (category, infos) in categories {
-                ui.add_space(3.0);
-                ui.strong(category);
-                for info in infos {
+    let mut selected_preset: Option<&SimulationPreset> = None;
+    let mut selected_model: Option<&'static str> = None;
+    ui.horizontal(|ui| {
+        ui.label("Model");
+        egui::ComboBox::from_id_salt("sim_model")
+            .selected_text(current.name)
+            .width(240.0)
+            .show_ui(ui, |ui| {
+                ui.label("★ Featured experiments");
+                for preset in sim::PRESETS {
                     if ui
-                        .selectable_label(info.id == current.id, format!("  {}", info.name))
-                        .on_hover_text(info.description)
+                        .selectable_label(false, format!("★ {}", preset.name))
+                        .on_hover_text(format!("Load {}", preset.model_id))
                         .clicked()
                     {
-                        selected = Some(info.id);
+                        selected_preset = Some(preset);
                     }
                 }
-            }
-        });
-    if let Some(id) = selected {
+                ui.separator();
+                let mut categories: std::collections::BTreeMap<
+                    &'static str,
+                    Vec<ModelInfo>,
+                > = std::collections::BTreeMap::new();
+                for model in &models {
+                    categories
+                        .entry(model.info().category)
+                        .or_default()
+                        .push(model.info());
+                }
+                for (category, infos) in categories {
+                    ui.weak(category);
+                    for info in infos {
+                        if ui
+                            .selectable_label(info.id == current.id, info.name)
+                            .on_hover_text(info.description)
+                            .clicked()
+                        {
+                            selected_model = Some(info.id);
+                        }
+                    }
+                }
+            });
+    });
+    if let Some(preset) = selected_preset {
+        sim.apply_preset(preset);
+    } else if let Some(id) = selected_model {
         sim.set_model(id);
     }
     let current = sim.info();
