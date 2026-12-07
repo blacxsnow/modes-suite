@@ -15,6 +15,7 @@ pub struct Simulation {
     pub open: bool,
     model: Box<dyn Model>,
     custom: sim::models::custom::CustomOde,
+    gpu: Option<sim_gpu::NBodyGpu>,
     pub spec: SimulationSpec,
     pub state: Vec<f64>,
     pub time: f64,
@@ -59,6 +60,7 @@ impl Default for Simulation {
             open: false,
             model,
             custom: sim::models::custom::CustomOde::default(),
+            gpu: None,
             spec,
             state,
             time: 0.0,
@@ -94,6 +96,18 @@ impl Default for Simulation {
 impl Simulation {
     pub fn info(&self) -> ModelInfo {
         self.model.info()
+    }
+
+    pub fn attach_gpu(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        self.gpu = Some(sim_gpu::NBodyGpu::new(
+            device,
+            queue,
+            sim::models::nbody_gpu::N,
+        ));
+    }
+
+    pub fn gpu_active(&self) -> bool {
+        self.info().id == "mechanics.nbody_gpu" && self.gpu.is_some()
     }
 
     pub fn apply_preset(&mut self, preset: &SimulationPreset) {
@@ -160,16 +174,39 @@ impl Simulation {
 
     pub fn step_once(&mut self) -> f64 {
         let started = std::time::Instant::now();
-        let h = self.model.step(
-            self.time,
-            &mut self.state,
-            &self.spec.params,
-            &self.spec.solver,
-        );
+        let h = if self.gpu_active() {
+            let dt = self.spec.solver.dt;
+            let g = self.spec.params.get_or("G", 1.0) as f32;
+            let soft = self.spec.params.get_or("softening", 0.012).powi(2) as f32;
+            let mut state: Vec<f32> = self.state.iter().map(|v| *v as f32).collect();
+            let result = self
+                .gpu
+                .as_mut()
+                .expect("gpu active")
+                .step(&mut state, dt as f32, g, soft, 1);
+            if let Err(err) = result {
+                self.status = format!("GPU: {err}");
+                return 0.0;
+            }
+            self.state = state.iter().map(|v| *v as f64).collect();
+            dt
+        } else {
+            self.model
+                .step(self.time, &mut self.state, &self.spec.params, &self.spec.solver)
+        };
         self.time += h;
         self.steps += 1;
-        if self.record_stride <= 1 || self.steps % self.record_stride == 0 {
-            let mut obs = self.observables();
+        self.record_sample();
+        self.step_ms = started.elapsed().as_secs_f64() * 1000.0;
+        h
+    }
+
+    fn record_sample(&mut self) {
+        if self.record_stride > 1 && self.steps % self.record_stride != 0 {
+            return;
+        }
+        let mut obs = self.observables();
+        if self.state.len() <= 8 {
             let names = self.info().state_names;
             for (i, value) in self.state.iter().enumerate() {
                 let name = names.get(i).copied().unwrap_or("state");
@@ -177,17 +214,17 @@ impl Simulation {
                     obs.set(name, *value);
                 }
             }
-            self.recorder.record(self.time, &obs);
-            self.recorder.record_state(&self.state);
-            if !matches!(
+        }
+        self.recorder.record(self.time, &obs);
+        self.recorder.record_state(&self.state);
+        if self.state.len() <= 32
+            && !matches!(
                 self.info().id.split('.').next(),
                 Some("waves") | Some("thermo") | Some("fluids") | Some("quantum") | Some("statmech")
-            ) {
-                self.push_trail();
-            }
+            )
+        {
+            self.push_trail();
         }
-        self.step_ms = started.elapsed().as_secs_f64() * 1000.0;
-        h
     }
 
     /// Advance by wall-clock time. Fixed-step solvers use an accumulator.
@@ -200,6 +237,31 @@ impl Simulation {
             self.spec.solver.max_dt,
         );
         self.accumulator += real_dt * self.speed;
+        if self.gpu_active() {
+            let steps = (self.accumulator / dt).floor() as u32;
+            if steps > 0 {
+                let steps = steps.min(2000);
+                let g = self.spec.params.get_or("G", 1.0) as f32;
+                let soft = self.spec.params.get_or("softening", 0.012).powi(2) as f32;
+                let mut state: Vec<f32> = self.state.iter().map(|v| *v as f32).collect();
+                let result = self
+                    .gpu
+                    .as_mut()
+                    .expect("gpu active")
+                    .step(&mut state, dt as f32, g, soft, steps);
+                if let Err(err) = result {
+                    self.status = format!("GPU: {err}");
+                    self.running = false;
+                    return;
+                }
+                self.state = state.iter().map(|v| *v as f64).collect();
+                self.time += dt * steps as f64;
+                self.steps += steps as u64;
+                self.accumulator = (self.accumulator - dt * steps as f64).max(0.0);
+                self.record_sample();
+            }
+            return;
+        }
         let mut guard = 0;
         while self.accumulator >= dt && guard < 2000 {
             let used = self.step_once();
@@ -362,6 +424,7 @@ fn suggested_record_stride(id: &str) -> u64 {
         || id.starts_with("fluids.")
         || id.starts_with("thermo.")
         || id.starts_with("statmech.")
+        || id == "mechanics.nbody_gpu"
     {
         20
     } else {
@@ -378,6 +441,8 @@ fn suggested_dt(id: &str) -> f64 {
         0.002
     } else if id.starts_with("control.") {
         0.005
+    } else if id == "mechanics.nbody_gpu" {
+        0.0005
     } else {
         0.01
     }
@@ -625,6 +690,13 @@ fn controls(ui: &mut egui::Ui, sim: &mut Simulation) {
         ui.monospace(format!("t = {:.6}", sim.time));
         ui.monospace(format!("steps = {}", sim.steps));
         ui.monospace(format!("step = {:.3} ms", sim.step_ms));
+        if sim.info().id == "mechanics.nbody_gpu" {
+            ui.monospace(if sim.gpu_active() {
+                "compute = GPU"
+            } else {
+                "compute = CPU fallback"
+            });
+        }
         if let Some(e) = obs.energy {
             ui.monospace(format!("energy = {:.8}", e));
             if let Some(e0) = sim.energy0 {

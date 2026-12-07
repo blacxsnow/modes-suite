@@ -12,6 +12,8 @@
 - Benchmark with CPU and GPU pass timestamps, diagnostics and PNG export.
 - Simulation workbench with ODE/PDE models, RK4/Euler/RK45 solvers, custom ODEs,
   live 2D/3D canvas, plots, diagnostics, A/B snapshots, sweeps and CSV export.
+- Simulation workspace replaces the graph view and pauses graph rendering.
+- GPU N-body compute kernel with CPU fallback and parity test.
 - 2D incompressible flow, 1D FDTD Maxwell, 2D Schrödinger dynamics, truss FEM,
   cantilever modes and a Lorenz attractor.
 - ND graphing: `x y z w q r` spatial variables, slice controls,

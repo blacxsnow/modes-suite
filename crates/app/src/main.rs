@@ -589,6 +589,7 @@ impl App {
         self.last_present = Instant::now();
         self.next_frame = Instant::now();
         self.window = Some(window);
+        self.simulation.attach_gpu(&device, &queue);
         self.gpu = Some(Gpu {
             surface,
             device,

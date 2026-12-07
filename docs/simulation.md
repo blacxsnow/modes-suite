@@ -7,8 +7,9 @@ the native workbench. It does not depend on wgpu, egui or the graph renderer.
 
 ```text
 sim       state, models, solvers, recording, diagnostics, reproducible specs
+sim-gpu   optional GPU compute kernels (large N-body)
 app       workbench UI, controls, canvas and plots
-gpu       optional future compute backends for large systems
+gpu       graph renderer
 math      existing expression engine, reused by the custom ODE builder
 ```
 
@@ -48,12 +49,14 @@ The workbench is opened from **Tools → Simulation workbench…**.
 - CSV export
 - 2D or 3D projected canvas
 - custom six-state ODE editor
+- GPU compute for the 512-particle N-body cloud, with CPU fallback and a
+  GPU/CPU parity test
 
 ## Models
 
 | Category | Models |
 |---|---|
-| Classical mechanics | Projectile, mass–spring–damper, simple pendulum, coupled oscillators, double pendulum, three-body gravity |
+| Classical mechanics | Projectile, mass–spring–damper, simple pendulum, coupled oscillators, double pendulum, three-body gravity, 512-particle GPU N-body |
 | Celestial mechanics | Three-body figure-eight orbit |
 | Waves | 1D string, 2D wave equation |
 | Electromagnetism | Dipole field with a moving test charge, 1D FDTD Maxwell |
@@ -66,6 +69,15 @@ The workbench is opened from **Tools → Simulation workbench…**.
 | Relativity | Minkowski light cone and boosted observer |
 | Solid mechanics | Euler–Bernoulli cantilever, 2D truss FEM, cantilever modes |
 | Mathematical modelling | Lorenz attractor, custom ODE system |
+
+## GPU compute
+
+The large N-body model uses `sim-gpu` when the native Vulkan device is
+available. The kernel advances `[x, y, vx, vy]` particles with a semi-implicit
+step and copies the state back once per rendered frame. If the device is not
+available, the same model falls back to its CPU implementation.
+
+`sim-gpu` has a CPU/GPU parity test for one step.
 
 ## Testing
 

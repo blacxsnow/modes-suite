@@ -39,8 +39,8 @@ the numerical core can be tested and reused independently of the renderer.
 
 The workbench includes:
 
-- a grouped model library with featured experiments, editable parameters and
-  initial conditions
+- a dropdown model library with starred featured experiments, editable
+  parameters and initial conditions
 - RK4, explicit Euler and adaptive RK45 solvers
 - run, pause, single-step, reset and speed control
 - a live 2D/3D canvas with trajectories, vectors, particles, fields and labels
@@ -52,7 +52,7 @@ The workbench includes:
 Model families currently included:
 
 - **Classical mechanics** — projectile, spring–mass–damper, pendulum, coupled
-  oscillators, double pendulum, three-body gravity
+  oscillators, double pendulum, three-body gravity, 512-particle GPU N-body
 - **Waves** — 1D string, 2D wave field
 - **Electromagnetism** — charges, field vectors, test-charge motion, 1D FDTD Maxwell
 - **Control** — PID mass–spring and PID pendulum
@@ -73,6 +73,7 @@ modes --sim-model mechanics.double_pendulum --sim-run
 modes --sim-model thermo.heat2d --sim-run
 modes --sim-model fluids.navier_stokes --sim-run
 modes --sim-model chaos.lorenz --sim-3d --sim-run
+modes --sim-preset "Large N-body cloud" --sim-run
 ```
 
 ## Quick start

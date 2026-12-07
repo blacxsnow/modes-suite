@@ -1439,6 +1439,7 @@ dependencies = [
  "serde_json",
  "shader",
  "sim",
+ "sim-gpu",
  "wgpu",
  "winit",
 ]
@@ -2428,6 +2429,15 @@ version = "1.0.0"
 dependencies = [
  "math",
  "serde",
+]
+
+[[package]]
+name = "sim-gpu"
+version = "1.0.0"
+dependencies = [
+ "bytemuck",
+ "pollster",
+ "wgpu",
 ]
 
 [[package]]

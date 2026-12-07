@@ -12,6 +12,7 @@ crates; `crates/app` owns the window, UI and input.
 | `shader` | WGSL generation: heightfield compute, scene raymarch, blit |
 | `gpu` | wgpu device/queue/surface, pipelines, buffers, bind groups, camera, interaction, mesh/vector geometry, capture |
 | `sim` | backend-independent simulation state, models, solvers, recording, diagnostics and specs |
+| `sim-gpu` | optional GPU compute kernels for large particle systems |
 | `app` | Native winit + egui front-end, persistence, benchmark, PNG export |
 
 ## Application layout

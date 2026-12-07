@@ -5,6 +5,7 @@ pub mod electromagnetism;
 pub mod fields;
 pub mod fluids;
 pub mod maxwell;
+pub mod nbody_gpu;
 pub mod mechanics;
 pub mod optics;
 pub mod relativity;
@@ -21,6 +22,7 @@ pub fn all_models() -> Vec<Box<dyn Model>> {
         Box::new(mechanics::CoupledOscillators),
         Box::new(mechanics::DoublePendulum),
         Box::new(mechanics::NBody3),
+        Box::new(nbody_gpu::NBodyGpuModel),
         Box::new(fields::Wave1D),
         Box::new(fields::Wave2D),
         Box::new(fields::Heat2D),

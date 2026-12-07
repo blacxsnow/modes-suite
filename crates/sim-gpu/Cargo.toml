@@ -1,0 +1,13 @@
+[package]
+name = "sim-gpu"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+wgpu = { version = "30", default-features = false, features = ["vulkan", "wgsl"] }
+bytemuck = "1"
+
+[dev-dependencies]
+pollster = "0.4"

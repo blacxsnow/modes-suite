@@ -15,6 +15,12 @@ pub const PRESETS: &[SimulationPreset] = &[
         dt: 0.001,
     },
     SimulationPreset {
+        name: "Large N-body cloud",
+        model_id: "mechanics.nbody_gpu",
+        params: &[("G", 1.0), ("softening", 0.012)],
+        dt: 0.0005,
+    },
+    SimulationPreset {
         name: "Figure-eight three-body",
         model_id: "mechanics.nbody3",
         params: &[("G", 1.0), ("mass", 1.0), ("softening", 0.01)],

@@ -20,6 +20,8 @@ Modes is the native Rust + wgpu desktop app in `crates/app`.
 | Comparison and sweeps | ✓ A/B snapshots and parameter sweeps |
 | CSV export | ✓ recorded time series |
 | 3D simulation canvas | ✓ projected 3D view |
+| Simulation workspace | ✓ replaces graph view; graph rendering paused |
+| GPU compute | ✓ N-body kernel with CPU fallback and parity test |
 | ND implicit variables `x y z w q r` | ✓ slice controls for hidden dimensions |
 | ND shadow projection | ✓ min-over-w raymarch; 2D filled projection |
 | 4D+ parametric surfaces `(x,y,z,w)(u,v)` | ✓ XW/YW/ZW rotation + perspective |
