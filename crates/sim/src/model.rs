@@ -219,6 +219,11 @@ pub trait Model: Send + Sync {
         None
     }
 
+    /// State labels for this model. Dynamic models override this.
+    fn state_labels(&self) -> Vec<String> {
+        self.info().state_names.iter().map(|s| s.to_string()).collect()
+    }
+
     /// Suggested solver for this model. Users can always override it.
     fn preferred_solver(&self) -> crate::solver::SolverKind {
         crate::solver::SolverKind::Rk4

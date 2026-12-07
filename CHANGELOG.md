@@ -25,6 +25,7 @@
 - 2D parameter maps and saved experiment specs.
 - ND graphing: `x y z w q r` spatial variables, slice controls,
   shadow projection, 4D parametric rotation/perspective and N-D visible axes.
+- Arbitrary-dimensional named-state ODE authoring.
 - Reproducible preset screenshots with `--preset`, `--domain`, `--view2d`,
   `--slice-w`, `--rot4`, `--axes3` and `--shadow`.
 - Vulkan adapter selection with hardware/software policy and `MODES_GPU`

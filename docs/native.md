@@ -132,8 +132,8 @@ startup and shown live under **Tools → Diagnostics**.
 workbench (`app/src/simulation.rs`) drives it and draws its `Frame` primitives
 with egui. Models currently span classical mechanics, waves, electromagnetism,
 control, thermodynamics, fluids, statistical mechanics, quantum mechanics,
-optics, relativity and solid mechanics; a six-state custom ODE model reuses the
-`math` expression compiler. See [`simulation.md`](simulation.md).
+optics, relativity and solid mechanics; an arbitrary-dimensional custom ODE
+model uses a named-variable expression compiler. See [`simulation.md`](simulation.md).
 
 ## ND graphing
 

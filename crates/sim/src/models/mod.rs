@@ -19,6 +19,7 @@ pub mod relativity;
 pub mod relativity_dyn;
 pub mod solids;
 pub mod statmech;
+pub mod user_system;
 
 use crate::model::Model;
 
@@ -60,6 +61,7 @@ pub fn all_models() -> Vec<Box<dyn Model>> {
         Box::new(solids::BeamModes),
         Box::new(chaos::Lorenz),
         Box::new(custom::CustomOde::default()),
+        Box::new(user_system::UserSystem::default()),
     ]
 }
 

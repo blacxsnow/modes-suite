@@ -4,6 +4,7 @@
 //! It deliberately has no dependency on wgpu, egui or the graph renderer.
 
 pub mod analysis;
+pub mod expr;
 pub mod model;
 pub mod models;
 pub mod presets;

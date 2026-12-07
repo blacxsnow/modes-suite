@@ -15,6 +15,7 @@ pub struct Simulation {
     pub open: bool,
     model: Box<dyn Model>,
     custom: sim::models::custom::CustomOde,
+    user_system: sim::models::user_system::UserSystem,
     gpu: Option<sim_gpu::NBodyGpu>,
     pub spec: SimulationSpec,
     pub state: Vec<f64>,
@@ -81,6 +82,7 @@ impl Default for Simulation {
             open: false,
             model,
             custom: sim::models::custom::CustomOde::default(),
+            user_system: sim::models::user_system::UserSystem::default(),
             gpu: None,
             spec,
             state,
@@ -157,6 +159,16 @@ impl Simulation {
     pub fn set_model(&mut self, id: &str) {
         self.running = false;
         self.accumulator = 0.0;
+        if id == "custom.system" {
+            self.model = Box::new(self.user_system.clone());
+            self.spec = SimulationSpec::new(self.model.as_ref(), self.spec.seed);
+            self.spec.solver.kind = self.model.preferred_solver();
+            self.spec.solver.dt = suggested_dt(id);
+            self.record_stride = 1;
+            self.reset();
+            self.status = "Loaded Custom ODE system".into();
+            return;
+        }
         if id == "custom.ode" {
             self.model = Box::new(self.custom.clone());
             self.spec = SimulationSpec::new(self.model.as_ref(), self.spec.seed);
@@ -245,9 +257,9 @@ impl Simulation {
         }
         let mut obs = self.observables();
         if self.state.len() <= 8 {
-            let names = self.info().state_names;
+            let names = self.model.state_labels();
             for (i, value) in self.state.iter().enumerate() {
-                let name = names.get(i).copied().unwrap_or("state");
+                let name = names.get(i).map(|s| s.as_str()).unwrap_or("state");
                 if !obs.values.contains_key(name) {
                     obs.set(name, *value);
                 }
@@ -446,9 +458,9 @@ impl Simulation {
                     steps += 1;
                 }
                 let mut obs = model.observables(time, &state, &p);
-                let names = model.info().state_names;
+                let names = model.state_labels();
                 for (i, value) in state.iter().enumerate() {
-                    let name = names.get(i).copied().unwrap_or("state");
+                    let name = names.get(i).map(|s| s.as_str()).unwrap_or("state");
                     if !obs.values.contains_key(name) {
                         obs.set(name, *value);
                     }
@@ -475,6 +487,9 @@ impl Simulation {
     fn make_model(&self) -> Box<dyn Model> {
         if self.info().id == "custom.ode" {
             return Box::new(self.custom.clone());
+        }
+        if self.info().id == "custom.system" {
+            return Box::new(self.user_system.clone());
         }
         sim::models::find_model(self.info().id)
             .unwrap_or_else(|| sim::models::all_models().remove(0))
@@ -761,6 +776,63 @@ fn controls(ui: &mut egui::Ui, sim: &mut Simulation) {
         });
     }
 
+    if current.id == "custom.system" {
+        ui.add_space(4.0);
+        ui.collapsing("System definition", |ui| {
+            ui.weak("First-order ODEs with named states. Parameters a…p and time t are available.");
+            let mut dim = sim.user_system.names.len();
+            if ui
+                .add(egui::DragValue::new(&mut dim).range(1..=32).prefix("states "))
+                .changed()
+            {
+                sim.user_system.set_dimension(dim);
+                sim.model = Box::new(sim.user_system.clone());
+                sim.reset();
+            }
+            let mut changed = false;
+            for i in 0..sim.user_system.names.len() {
+                let mut name = sim.user_system.names[i].clone();
+                let mut expr = sim.user_system.exprs[i].clone();
+                let mut init = sim.user_system.initial[i];
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(egui::TextEdit::singleline(&mut name).desired_width(58.0))
+                        .changed()
+                    {
+                        sim.user_system.set_name(i, name);
+                        changed = true;
+                    }
+                    ui.monospace("'");
+                    if ui
+                        .add(egui::TextEdit::singleline(&mut expr).desired_width(130.0))
+                        .changed()
+                    {
+                        sim.user_system.set_expr(i, expr);
+                        changed = true;
+                    }
+                    if ui
+                        .add(egui::DragValue::new(&mut init).speed(0.01).prefix("x0 "))
+                        .changed()
+                    {
+                        sim.user_system.set_initial(i, init);
+                        changed = true;
+                    }
+                });
+            }
+            if changed {
+                sim.model = Box::new(sim.user_system.clone());
+            }
+            if let Some(err) = &sim.user_system.error {
+                ui.colored_label(Color32::from_rgb(180, 50, 45), err);
+            }
+            if ui.button("Apply system").clicked() {
+                sim.user_system.recompile();
+                sim.model = Box::new(sim.user_system.clone());
+                sim.reset();
+            }
+        });
+    }
+
     ui.add_space(4.0);
     ui.collapsing("Solver", |ui| {
         let mut kind = sim.spec.solver.kind;
@@ -796,10 +868,10 @@ fn controls(ui: &mut egui::Ui, sim: &mut Simulation) {
     });
 
     ui.collapsing("Initial state", |ui| {
-        let names = current.state_names;
+        let names = sim.model.state_labels();
         let mut init = sim.state.clone();
         for (i, value) in init.iter_mut().enumerate() {
-            let label = names.get(i).copied().unwrap_or("state");
+            let label = names.get(i).map(|s| s.as_str()).unwrap_or("state");
             ui.horizontal(|ui| {
                 ui.label(label);
                 ui.add(egui::DragValue::new(value).speed(0.01));

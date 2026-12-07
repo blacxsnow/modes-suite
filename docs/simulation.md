@@ -54,7 +54,7 @@ Switching models always starts the new model paused.
 - saved experiment specs
 - CSV export
 - 2D or 3D projected canvas
-- custom six-state ODE editor
+- custom arbitrary-dimensional named-state ODE editor
 - GPU compute for the 512-particle N-body cloud, with CPU fallback and a
   GPU/CPU parity test
 
@@ -74,7 +74,7 @@ Switching models always starts the new model paused.
 | Optics | Thin-lens ray diagram, double-slit diffraction |
 | Relativity | Minkowski light cone, boosted observer, relativistic particle |
 | Solid mechanics | Euler–Bernoulli cantilever, 2D truss FEM, cantilever modes |
-| Mathematical modelling | Lorenz attractor, custom ODE system |
+| Mathematical modelling | Lorenz attractor, arbitrary-dimensional custom ODE system |
 
 ## GPU compute
 
