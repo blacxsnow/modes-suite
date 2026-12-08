@@ -781,6 +781,14 @@ impl State {
                 ExprKind::Surface => match math::compile(&main) {
                     Ok(c) => {
                         out.uses_time |= c.uses[math::TIME_SLOT];
+                        if let Some(body) = &restriction {
+                            if let Ok(condition) = math::compile_condition(body) {
+                                for cmp in &condition.comparisons {
+                                    out.uses_time |= cmp.left.uses[math::TIME_SLOT]
+                                        || cmp.right.uses[math::TIME_SLOT];
+                                }
+                            }
+                        }
                         for ch in math::param_names(&c) {
                             if let Some(i) = PARAM_KEYS.iter().position(|k| *k == ch) {
                                 self.used_params[i] = true;
@@ -1273,6 +1281,11 @@ mod time_tests {
         s.items.clear();
         s.add_expr_with("z = sin(x + y)", [1, 2, 3]);
         assert!(!s.compile_scene().uses_time);
+
+        let mut s = State::default();
+        s.items.clear();
+        s.add_expr_with(r"z = sin(x)\{t > 0\}", [1, 2, 3]);
+        assert!(s.compile_scene().uses_time);
     }
 
     #[test]
