@@ -38,6 +38,8 @@ environment. While it is open, the graph workspace is suspended; use
 **Tools → Graph workspace…** to return. It runs on a separate `sim` crate with no GPU or UI dependency, so
 the numerical core can be tested and reused independently of the renderer.
 
+![Simulation workbench](docs/sim-lab-double-pendulum.png)
+
 The workbench includes:
 
 - a dropdown model library with featured experiments (marked `*`), editable
@@ -99,6 +101,15 @@ modes --sim-model fluids.navier_stokes --sim-run
 modes --sim-model chaos.lorenz --sim-3d --sim-run
 modes --sim-preset "Large N-body cloud" --sim-run
 ```
+
+### Lab screenshots
+
+Captured from the running workbench across several model families.
+
+| | |
+|---|---|
+| ![Incompressible flow](docs/sim-lab-navier-stokes.png) | ![2D Ising model](docs/sim-lab-ising.png) |
+| ![Large N-body cloud](docs/sim-lab-nbody-2d.png) | ![Heat diffusion](docs/sim-lab-heat-field.png) |
 
 ## Quick start
 
