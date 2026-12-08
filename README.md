@@ -247,8 +247,9 @@ implicit marches, a depth-correct parametric mesh pass, viewport-based adaptive
 resolution and GPU timestamp queries. Profiling numbers and the bottlenecks found
 so far are in [`docs/performance.md`](docs/performance.md). The default demo runs
 at 60 fps; heavy 20-surface scenes settle around 35–55 fps. When the window is
-unfocused and idle for a minute, orbit inertia settles and rendering drops to a
-low idle cadence until focus or input returns.
+unfocused and idle for a minute, orbit inertia settles, the graph pass stops
+re-rendering a static scene, and only the UI refreshes at a low idle cadence
+until focus or input returns.
 
 ## GPU / hardware acceleration
 

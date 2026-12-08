@@ -11,6 +11,8 @@ pub struct CompiledScene {
     pub parametric: Vec<gpu::ParametricSpec>,
     pub vectors: Vec<gpu::VectorSpec>,
     pub errors: Vec<(u64, String)>,
+    /// Any visible 3D expression or surface restriction depends on time `t`.
+    pub uses_time: bool,
 }
 
 pub const PALETTE: [[u8; 3]; 6] = [
@@ -498,6 +500,11 @@ impl State {
         changed
     }
 
+    /// Whether any parameter used by the scene is animating.
+    pub fn any_param_playing(&self) -> bool {
+        (0..8).any(|i| self.used_params[i] && self.param_meta[i].playing)
+    }
+
     fn next_id(&mut self) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
@@ -691,6 +698,9 @@ impl State {
             match classify_source(&e.source) {
                 ExprKind::Vector => match math::compile_vector(&main) {
                     Ok(f) => {
+                        out.uses_time |= f.x.uses[math::TIME_SLOT]
+                            || f.y.uses[math::TIME_SLOT]
+                            || f.z.uses[math::TIME_SLOT];
                         for m in [
                             math::program_param_mask(&f.x),
                             math::program_param_mask(&f.y),
@@ -717,6 +727,18 @@ impl State {
                 },
                 ExprKind::Parametric => match math::compile_parametric(&main) {
                     Ok(p) => {
+                        out.uses_time |= p.x.uses[math::TIME_SLOT]
+                            || p.y.uses[math::TIME_SLOT]
+                            || p.z.uses[math::TIME_SLOT]
+                            || p.w
+                                .as_ref()
+                                .is_some_and(|w| w.uses[math::TIME_SLOT])
+                            || p.q
+                                .as_ref()
+                                .is_some_and(|q| q.uses[math::TIME_SLOT])
+                            || p.r
+                                .as_ref()
+                                .is_some_and(|r| r.uses[math::TIME_SLOT]);
                         for m in [
                             math::program_param_mask(&p.x),
                             math::program_param_mask(&p.y),
@@ -758,6 +780,7 @@ impl State {
                 },
                 ExprKind::Surface => match math::compile(&main) {
                     Ok(c) => {
+                        out.uses_time |= c.uses[math::TIME_SLOT];
                         for ch in math::param_names(&c) {
                             if let Some(i) = PARAM_KEYS.iter().position(|k| *k == ch) {
                                 self.used_params[i] = true;
@@ -1232,5 +1255,32 @@ mod classify_tests {
             ExprKind::Parametric
         );
         assert_eq!(classify_source("field=(-y, x, 0)"), ExprKind::Vector);
+    }
+}
+
+#[cfg(test)]
+mod time_tests {
+    use super::*;
+
+    #[test]
+    fn detects_time_dependent_scene_expressions() {
+        let mut s = State::default();
+        s.items.clear();
+        s.add_expr_with("z = sin(x + t)", [1, 2, 3]);
+        assert!(s.compile_scene().uses_time);
+
+        let mut s = State::default();
+        s.items.clear();
+        s.add_expr_with("z = sin(x + y)", [1, 2, 3]);
+        assert!(!s.compile_scene().uses_time);
+    }
+
+    #[test]
+    fn playing_parameters_are_reported() {
+        let mut s = State::default();
+        s.used_params[0] = true;
+        assert!(!s.any_param_playing());
+        s.param_meta[0].playing = true;
+        assert!(s.any_param_playing());
     }
 }

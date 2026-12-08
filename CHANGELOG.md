@@ -38,5 +38,6 @@
   `--slice-w`, `--rot4`, `--axes3` and `--shadow`.
 - Vulkan adapter selection with hardware/software policy and `MODES_GPU`
   override.
-- Focus-aware idle loop: unfocused windows damp orbit inertia and drop to a low
-  render cadence until focus or input returns.
+- Focus-aware idle loop: unfocused windows damp orbit inertia, skip static
+  canvas re-rendering and drop to a low render cadence until focus or input
+  returns.

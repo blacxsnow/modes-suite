@@ -195,6 +195,7 @@ struct App {
     frames: u64,
     scene_ids: Vec<u64>,
     has_extras: bool,
+    scene_uses_time: bool,
     last_view2d: state::View2D,
     bench: Option<Bench>,
     bench_summary: String,
@@ -268,6 +269,7 @@ impl Default for App {
             frames: 0,
             scene_ids: Vec::new(),
             has_extras: false,
+            scene_uses_time: false,
             last_view2d: state::View2D::default(),
             bench: None,
             bench_summary: String::new(),
@@ -712,7 +714,9 @@ impl App {
             parametric,
             vectors,
             errors,
+            uses_time,
         } = self.state.compile_scene();
+        self.scene_uses_time = uses_time;
         if surfaces.len() > gpu::MAX_EXPR {
             self.status = format!(
                 "{} surface expressions visible; only the first {} are rendered",
@@ -1255,6 +1259,13 @@ impl App {
         self.animate_params(now);
         self.simulation.advance(dt as f64);
         let graph_active = !self.simulation.open;
+        // At the idle cadence a static scene does not need another offscreen
+        // pass at all: reuse the last texture until focus or input returns.
+        let idle_static = self.idle.phase == IdlePhase::LowFps
+            && !self.scene_uses_time
+            && !self.state.settings.rot_playing
+            && !self.state.settings.slice_w_playing
+            && !self.state.any_param_playing();
 
         if graph_active && self.state.mode.is_3d() {
             let w = (self.graph_rect.width() * self.egui_ppp).round().max(1.0) as u32;
@@ -1275,7 +1286,7 @@ impl App {
             });
             self.diag.bench_running = true;
         }
-        if graph_active && self.state.mode.is_3d() {
+        if graph_active && self.state.mode.is_3d() && !idle_static {
             if let Err(err) = graph.render(now.duration_since(self.start).as_secs_f32()) {
                 self.status = format!("render: {err}");
             }

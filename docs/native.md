@@ -70,7 +70,9 @@ depends on the UI toolkit and the UI never depends on graph internals.
   is damped to rest and the loop drops to an idle cadence (5 fps by default).
   Focus or any input restores the monitor cadence immediately.
   `MODES_IDLE_DELAY_MS` and `MODES_IDLE_FPS` override the delay and idle rate
-  for diagnostics.
+  for diagnostics. A static scene skips the offscreen graph pass and reuses the
+  last texture; time-dependent expressions and playing animations keep
+  rendering.
 * Measured on the development machine (NVIDIA RTX 3050, Vulkan):
   Wayland advertises `[Mailbox, Fifo, Immediate]` and gives a stable 60 fps;
   Wayland + Fifo is locked to 30 fps; XWayland advertises `[Fifo, Immediate]`.

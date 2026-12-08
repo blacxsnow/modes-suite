@@ -30,6 +30,10 @@ input restores the full rate immediately. Adaptive resolution is suspended at
 the idle cadence, and the simulation workspace and benchmark/export paths keep
 the active rate.
 
+When the scene is static, the offscreen graph pass is skipped entirely and the
+last texture is reused; only the UI is presented at the idle cadence.
+Expressions that use `t` and playing animations continue to render.
+
 ```bash
 MODES_IDLE_DELAY_MS=5000 MODES_IDLE_FPS=2 ./target/release/modes
 ```
