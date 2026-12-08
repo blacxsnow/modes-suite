@@ -21,6 +21,7 @@ pub struct Diagnostics {
     pub frame_ms: f32,
     pub captures: String,
     pub status: String,
+    pub idle: String,
     pub gpu_scene: Option<f32>,
     pub gpu_mesh: Option<f32>,
     pub has_timestamps: bool,
@@ -516,6 +517,7 @@ pub fn build(
                             ("Scale", format!("{:.2}", diag.scale)),
                             ("Target", diag.target.clone()),
                             ("Frame", format!("{:.2} ms · {:.1} fps", diag.frame_ms, diag.fps)),
+                            ("Power", diag.idle.clone()),
                             (
                                 "GPU scene",
                                 diag.gpu_scene

@@ -21,6 +21,19 @@ Run it yourself:
 # or Tools → Diagnostics → Run benchmark
 ```
 
+## Idle behaviour
+
+When the window is unfocused and has received no input for 60 seconds, orbit
+inertia is damped to rest over roughly a second and the event loop drops from
+the monitor refresh rate to an idle cadence (5 fps by default). Focus or any
+input restores the full rate immediately. Adaptive resolution is suspended at
+the idle cadence, and the simulation workspace and benchmark/export paths keep
+the active rate.
+
+```bash
+MODES_IDLE_DELAY_MS=5000 MODES_IDLE_FPS=2 ./target/release/modes
+```
+
 ## Bottlenecks found and fixes
 
 1. **Explicit heightfields dominated the GPU** — every expression ran a 128-step

@@ -269,6 +269,8 @@ pub struct Renderer {
     yaw_vel: f32,
     pitch_vel: f32,
     dragging: bool,
+    /// Decay orbit inertia when the window is idle so the scene comes to rest.
+    idle_damping: bool,
     last_time: f32,
     /// Smoothed pointer speed (px/s) while dragging; converted to spin on release.
     orbit_px_vx: f32,
@@ -617,6 +619,7 @@ impl Renderer {
             yaw_vel: 0.0,
             pitch_vel: 0.0,
             dragging: false,
+            idle_damping: false,
             last_time: 0.0,
             orbit_px_vx: 0.0,
             orbit_px_vy: 0.0,
@@ -1360,6 +1363,7 @@ fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
 
     pub fn begin_orbit(&mut self) {
         self.dragging = true;
+        self.idle_damping = false;
         self.yaw_vel = 0.0;
         self.pitch_vel = 0.0;
         self.orbit_px_vx = 0.0;
@@ -1380,6 +1384,17 @@ fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
         self.orbit_px_vx = 0.0;
         self.orbit_px_vy = 0.0;
         self.last_orbit_t = 0.0;
+    }
+
+    /// Current orbit inertia magnitude in radians per second.
+    pub fn spin_speed(&self) -> f32 {
+        self.yaw_vel.abs().max(self.pitch_vel.abs())
+    }
+
+    /// Enable exponential damping of orbit inertia. The idle state machine
+    /// turns this on before lowering the frame rate.
+    pub fn set_idle_damping(&mut self, on: bool) {
+        self.idle_damping = on;
     }
 
     pub fn pan(&mut self, dx: f32, dy: f32) {
@@ -1652,6 +1667,19 @@ fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
         };
         self.last_time = time;
         if !self.dragging && dt > 0.0 {
+            if self.idle_damping {
+                // Exponential decay settles the view in roughly a second so
+                // the scene is static before the cadence drops.
+                let decay = (-3.0 * dt).exp();
+                self.yaw_vel *= decay;
+                self.pitch_vel *= decay;
+                if self.yaw_vel.abs() < 0.01 {
+                    self.yaw_vel = 0.0;
+                }
+                if self.pitch_vel.abs() < 0.01 {
+                    self.pitch_vel = 0.0;
+                }
+            }
             if self.yaw_vel.abs() > 0.001 || self.pitch_vel.abs() > 0.001 {
                 self.camera.yaw += self.yaw_vel * dt;
                 let p = self.camera.pitch + self.pitch_vel * dt;
@@ -1659,7 +1687,8 @@ fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
                 if p != self.camera.pitch {
                     self.pitch_vel = 0.0;
                 }
-                // Orbit inertia stays alive indefinitely; no damping.
+                // While active, orbit inertia keeps spinning until damped by
+                // the idle path.
             }
         }
     }

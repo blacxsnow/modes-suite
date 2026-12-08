@@ -54,6 +54,78 @@ struct Input {
     press: Option<egui::Pos2>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum IdlePhase {
+    Active,
+    Damping,
+    LowFps,
+}
+
+/// Decides when an unfocused, untouched window can slow its render cadence.
+///
+/// Kept separate from the window and renderer so the transitions are testable
+/// without creating a GPU surface.
+struct IdleController {
+    delay: Duration,
+    phase: IdlePhase,
+    last_activity: Instant,
+}
+
+impl IdleController {
+    fn new(delay: Duration, now: Instant) -> Self {
+        Self {
+            delay,
+            phase: IdlePhase::Active,
+            last_activity: now,
+        }
+    }
+
+    fn note_activity(&mut self, now: Instant) {
+        self.last_activity = now;
+        self.phase = IdlePhase::Active;
+    }
+
+    /// Advance the phase. `allowed` is false while the workspace must keep
+    /// running at full rate (running simulation, benchmark, export) and
+    /// `spinning` reports whether camera inertia still has to settle.
+    fn update(&mut self, now: Instant, focused: bool, allowed: bool, spinning: bool) -> IdlePhase {
+        let idle = !focused
+            && allowed
+            && now.saturating_duration_since(self.last_activity) >= self.delay;
+        if !idle {
+            self.phase = IdlePhase::Active;
+            return self.phase;
+        }
+        self.phase = match (self.phase, spinning) {
+            (IdlePhase::Active, true) => IdlePhase::Damping,
+            (IdlePhase::Active, false) => IdlePhase::LowFps,
+            (IdlePhase::Damping, true) => IdlePhase::Damping,
+            (IdlePhase::Damping, false) => IdlePhase::LowFps,
+            (IdlePhase::LowFps, true) => IdlePhase::Damping,
+            (IdlePhase::LowFps, false) => IdlePhase::LowFps,
+        };
+        self.phase
+    }
+}
+
+fn idle_delay() -> Duration {
+    let ms = std::env::var("MODES_IDLE_DELAY_MS")
+        .ok()
+        .and_then(|value| value.parse::<f64>().ok())
+        .filter(|value| value.is_finite() && *value >= 0.0)
+        .unwrap_or(60_000.0);
+    Duration::from_secs_f64(ms / 1000.0)
+}
+
+fn idle_period() -> Duration {
+    let fps = std::env::var("MODES_IDLE_FPS")
+        .ok()
+        .and_then(|value| value.parse::<f64>().ok())
+        .filter(|value| value.is_finite() && *value >= 1.0)
+        .unwrap_or(5.0);
+    Duration::from_secs_f64(1.0 / fps)
+}
+
 struct App {
     state: State,
     window: Option<Arc<Window>>,
@@ -95,6 +167,10 @@ struct App {
     lod_frames: u32,
     lod_fixed: bool,
     frame_period: Duration,
+    active_frame_period: Duration,
+    idle_frame_period: Duration,
+    idle: IdleController,
+    window_focused: bool,
     last_present: Instant,
     next_frame: Instant,
     diag: Diagnostics,
@@ -164,6 +240,10 @@ impl Default for App {
             lod_frames: 0,
             lod_fixed: false,
             frame_period: Duration::from_secs_f64(1.0 / 60.0),
+            active_frame_period: Duration::from_secs_f64(1.0 / 60.0),
+            idle_frame_period: idle_period(),
+            idle: IdleController::new(idle_delay(), Instant::now()),
+            window_focused: true,
             last_present: Instant::now(),
             next_frame: Instant::now(),
             diag: Diagnostics::default(),
@@ -583,9 +663,12 @@ impl App {
             .and_then(|m| m.refresh_rate_millihertz())
         {
             if hz > 1000 {
-                self.frame_period = Duration::from_secs_f64(1000.0 / hz as f64);
+                let period = Duration::from_secs_f64(1000.0 / hz as f64);
+                self.active_frame_period = period;
+                self.frame_period = period;
             }
         }
+        self.idle.note_activity(Instant::now());
         self.last_present = Instant::now();
         self.next_frame = Instant::now();
         self.window = Some(window);
@@ -1137,6 +1220,13 @@ impl App {
         };
         self.diag.surface = format!("{surface_w}×{surface_h}");
         self.diag.status = self.status.clone();
+        self.diag.idle = match self.idle.phase {
+            IdlePhase::Active => "active".into(),
+            IdlePhase::Damping => "idle: damping".into(),
+            IdlePhase::LowFps => {
+                format!("idle: {:.0} fps", 1.0 / self.idle_frame_period.as_secs_f64())
+            }
+        };
         self.egui_ppp = self.egui_ctx.pixels_per_point().max(0.5);
         self.fps_log_timer += dt;
         if self.fps_log_timer >= 2.0 {
@@ -1202,7 +1292,11 @@ impl App {
             self.diag.gpu_mesh = mesh_ms;
             self.diag.has_timestamps = graph.has_timestamps();
         }
-        self.update_lod(work_start.elapsed().as_secs_f32() * 1000.0, gpu_ms);
+        // Adaptive resolution only makes sense while the scene is live; at the
+        // reduced idle cadence it would churn the target size for no benefit.
+        if self.idle.phase != IdlePhase::LowFps {
+            self.update_lod(work_start.elapsed().as_secs_f32() * 1000.0, gpu_ms);
+        }
         self.record_bench(dt * 1000.0);
     }
 
@@ -1714,6 +1808,12 @@ impl ApplicationHandler for App {
             window.request_redraw();
         }
 
+        // Any real input or focus change restarts the idle countdown and
+        // restores the active cadence immediately.
+        if !matches!(&event, WindowEvent::RedrawRequested) {
+            self.note_activity(&window);
+        }
+
         match event {
             WindowEvent::CloseRequested => {
                 state::save_state(&self.state);
@@ -1727,8 +1827,11 @@ impl ApplicationHandler for App {
                     gpu.surface.configure(&gpu.device, &gpu.config);
                 }
             }
-            WindowEvent::Focused(false) => {
-                self.end_drag();
+            WindowEvent::Focused(focused) => {
+                self.window_focused = focused;
+                if !focused {
+                    self.end_drag();
+                }
             }
             WindowEvent::CursorLeft { .. } => {
                 self.end_drag();
@@ -1872,6 +1975,7 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.update_idle();
         if let Some(window) = self.window.as_ref() {
             let now = Instant::now();
             if now >= self.next_frame {
@@ -1888,6 +1992,76 @@ impl ApplicationHandler for App {
 }
 
 impl App {
+    /// Restart the idle countdown and return to the full refresh cadence.
+    fn note_activity(&mut self, window: &Window) {
+        self.idle.note_activity(Instant::now());
+        self.frame_period = self.active_frame_period;
+        if let Some(graph) = self.graph.as_mut() {
+            graph.set_idle_damping(false);
+        }
+        self.next_frame = Instant::now();
+        window.request_redraw();
+    }
+
+    /// Whether the current workspace and state permit the idle cadence.
+    fn idle_throttling_allowed(&self) -> bool {
+        if self.bench.is_some()
+            || self.bench_on_start
+            || self.screenshot.is_some()
+            || self.export_pending
+            || self.simulation.open
+            || self.input.drag.is_some()
+        {
+            return false;
+        }
+        self.scene_dirty_at.is_none() && self.save_at.is_none()
+    }
+
+    /// Enter or leave the slow idle cadence, damping camera inertia first so
+    /// the scene comes to rest before the frame rate drops.
+    fn update_idle(&mut self) {
+        let now = Instant::now();
+        let allowed = self.idle_throttling_allowed();
+        let spinning = self
+            .graph
+            .as_ref()
+            .map(|graph| graph.spin_speed() > 0.01)
+            .unwrap_or(false);
+        let before = self.idle.phase;
+        let phase = self.idle.update(now, self.window_focused, allowed, spinning);
+        match phase {
+            IdlePhase::Active => {
+                self.frame_period = self.active_frame_period;
+                if let Some(graph) = self.graph.as_mut() {
+                    graph.set_idle_damping(false);
+                }
+            }
+            IdlePhase::Damping => {
+                self.frame_period = self.active_frame_period;
+                if let Some(graph) = self.graph.as_mut() {
+                    graph.set_idle_damping(true);
+                }
+            }
+            IdlePhase::LowFps => {
+                self.frame_period = self.idle_frame_period.min(self.active_frame_period);
+                if let Some(graph) = self.graph.as_mut() {
+                    graph.set_idle_damping(true);
+                }
+            }
+        }
+        if before != IdlePhase::Active && phase == IdlePhase::Active {
+            self.next_frame = now;
+        }
+        if before != phase {
+            log::debug!(
+                "idle {:?} -> {:?} ({:.1} fps)",
+                before,
+                phase,
+                1.0 / self.frame_period.as_secs_f64()
+            );
+        }
+    }
+
     fn end_drag(&mut self) {
         if self.input.drag == Some(Drag::Orbit) {
             let t = self.start.elapsed().as_secs_f32();
@@ -1908,7 +2082,7 @@ fn main() {
     }
     if std::env::args().any(|a| a == "--help" || a == "-h") {
         println!(
-            "modes — offline 2D/3D/ND graphing calculator\n\n             Usage: modes [options]\n\n             Options:\n               --version, -V       print version and exit\n               --benchmark         run the 150-frame benchmark and exit\n               --preset ID         open a bundled preset by id\n               --domain D          override the 3D/ND cube domain\n               --view2d A,B,C,D    override the 2D view (xmin,xmax,ymin,ymax)\n               --rot4 A,B,C        set 4D rotation (xw,yw,zw degrees)\n               --shadow            render ND implicit expressions as full projections\n               --axes3 A,B,C       choose visible axes for N-D parametric surfaces\n               --slice-z N         set the 2D z slice\n               --slice-w N         set the ND w slice\n               --slice-q N         set the q slice\n               --slice-r N         set the r slice\n               --screenshot PATH   export the graph area and exit\n               --simulation        open the simulation workbench\n               --sim-model ID      open the workbench with a model\n               --sim-run           open the workbench and start the model\n               --sim-preset NAME   open a featured simulation experiment\n               --sim-3d            use the 3D workbench canvas\n\n             Environment:\n               MODES_BACKEND=x11   force XWayland\n               MODES_PRESENT_MODE  mailbox | immediate | fifo | fifo-relaxed\n               MODES_GPU=NAME      choose a Vulkan adapter by name fragment\n               MODES_ALLOW_SOFTWARE=1  allow software adapters (diagnostics only)\n               MODES_FIXED_SCALE   pin the graph render scale\n               MODES_NO_TS=1       disable GPU timestamp queries"
+            "modes — offline 2D/3D/ND graphing calculator\n\n             Usage: modes [options]\n\n             Options:\n               --version, -V       print version and exit\n               --benchmark         run the 150-frame benchmark and exit\n               --preset ID         open a bundled preset by id\n               --domain D          override the 3D/ND cube domain\n               --view2d A,B,C,D    override the 2D view (xmin,xmax,ymin,ymax)\n               --rot4 A,B,C        set 4D rotation (xw,yw,zw degrees)\n               --shadow            render ND implicit expressions as full projections\n               --axes3 A,B,C       choose visible axes for N-D parametric surfaces\n               --slice-z N         set the 2D z slice\n               --slice-w N         set the ND w slice\n               --slice-q N         set the q slice\n               --slice-r N         set the r slice\n               --screenshot PATH   export the graph area and exit\n               --simulation        open the simulation workbench\n               --sim-model ID      open the workbench with a model\n               --sim-run           open the workbench and start the model\n               --sim-preset NAME   open a featured simulation experiment\n               --sim-3d            use the 3D workbench canvas\n\n             Environment:\n               MODES_BACKEND=x11   force XWayland\n               MODES_PRESENT_MODE  mailbox | immediate | fifo | fifo-relaxed\n               MODES_GPU=NAME      choose a Vulkan adapter by name fragment\n               MODES_ALLOW_SOFTWARE=1  allow software adapters (diagnostics only)\n               MODES_FIXED_SCALE   pin the graph render scale\n               MODES_NO_TS=1       disable GPU timestamp queries\n               MODES_IDLE_DELAY_MS unfocused idle delay in ms (default 60000)\n               MODES_IDLE_FPS      idle frame rate (default 5)"
         );
         return;
     }
@@ -2072,5 +2246,54 @@ fn main() {
     if let Err(err) = event_loop.run_app(&mut app) {
         eprintln!("modes: {err}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod idle_tests {
+    use super::*;
+
+    fn controller() -> (IdleController, Instant) {
+        let now = Instant::now();
+        (IdleController::new(Duration::from_secs(60), now), now)
+    }
+
+    #[test]
+    fn stays_active_before_the_delay() {
+        let (mut idle, now) = controller();
+        assert_eq!(
+            idle.update(now + Duration::from_secs(59), false, true, false),
+            IdlePhase::Active
+        );
+        assert_eq!(
+            idle.update(now + Duration::from_secs(60), false, true, false),
+            IdlePhase::LowFps
+        );
+    }
+
+    #[test]
+    fn damps_rotation_before_lowering_the_cadence() {
+        let (mut idle, now) = controller();
+        let later = now + Duration::from_secs(61);
+        assert_eq!(idle.update(later, false, true, true), IdlePhase::Damping);
+        assert_eq!(idle.update(later, false, true, true), IdlePhase::Damping);
+        assert_eq!(idle.update(later, false, true, false), IdlePhase::LowFps);
+    }
+
+    #[test]
+    fn activity_restores_the_active_phase() {
+        let (mut idle, now) = controller();
+        let later = now + Duration::from_secs(61);
+        assert_eq!(idle.update(later, false, true, false), IdlePhase::LowFps);
+        idle.note_activity(later);
+        assert_eq!(idle.update(later, false, true, false), IdlePhase::Active);
+    }
+
+    #[test]
+    fn focus_or_work_that_needs_the_gpu_keeps_full_rate() {
+        let (mut idle, now) = controller();
+        let later = now + Duration::from_secs(61);
+        assert_eq!(idle.update(later, true, true, false), IdlePhase::Active);
+        assert_eq!(idle.update(later, false, false, false), IdlePhase::Active);
     }
 }
