@@ -126,6 +126,12 @@ fn idle_period() -> Duration {
     Duration::from_secs_f64(1.0 / fps)
 }
 
+/// Effective frame period while idle: the slower of the idle and monitor
+/// periods, so an idle rate above the refresh rate cannot speed the app up.
+fn idle_cadence(idle: Duration, active: Duration) -> Duration {
+    idle.max(active)
+}
+
 struct App {
     state: State,
     window: Option<Arc<Window>>,
@@ -669,6 +675,11 @@ impl App {
             }
         }
         self.idle.note_activity(Instant::now());
+        log::info!(
+            "idle: delay {} ms, rate {:.1} fps",
+            self.idle.delay.as_millis(),
+            1.0 / self.idle_frame_period.as_secs_f64()
+        );
         self.last_present = Instant::now();
         self.next_frame = Instant::now();
         self.window = Some(window);
@@ -1828,10 +1839,14 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::Focused(focused) => {
+                log::debug!("window focused={focused}");
                 self.window_focused = focused;
                 if !focused {
                     self.end_drag();
                 }
+            }
+            WindowEvent::Occluded(occluded) => {
+                log::debug!("window occluded={occluded}");
             }
             WindowEvent::CursorLeft { .. } => {
                 self.end_drag();
@@ -2043,7 +2058,7 @@ impl App {
                 }
             }
             IdlePhase::LowFps => {
-                self.frame_period = self.idle_frame_period.min(self.active_frame_period);
+                self.frame_period = idle_cadence(self.idle_frame_period, self.active_frame_period);
                 if let Some(graph) = self.graph.as_mut() {
                     graph.set_idle_damping(true);
                 }
@@ -2295,5 +2310,15 @@ mod idle_tests {
         let later = now + Duration::from_secs(61);
         assert_eq!(idle.update(later, true, true, false), IdlePhase::Active);
         assert_eq!(idle.update(later, false, false, false), IdlePhase::Active);
+    }
+
+    #[test]
+    fn idle_cadence_uses_the_slower_period() {
+        let active = Duration::from_millis(16);
+        assert_eq!(
+            idle_cadence(Duration::from_secs(1), active),
+            Duration::from_secs(1)
+        );
+        assert_eq!(idle_cadence(Duration::from_millis(4), active), active);
     }
 }
