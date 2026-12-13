@@ -31,18 +31,31 @@ impl Model for FemPoisson {
 
     fn observables(&self, _t: f64, _y: &[f64], p: &Params) -> Observables {
         let n = p.get_or("n", 10.0).round().clamp(4.0, 24.0) as usize;
-        let (u, mesh) = fem::solve_poisson_square(n, p.get_or("source", 1.0));
-        let max = u.iter().copied().fold(0.0_f64, f64::max);
         let mut obs = Observables::default();
-        obs.set("max_value", max);
-        obs.set("nodes", mesh.nodes.len() as f64);
-        obs.set("triangles", mesh.triangles.len() as f64);
+        match fem::solve_poisson_square(n, p.get_or("source", 1.0)) {
+            Ok((u, mesh)) => {
+                let max = u.iter().copied().fold(0.0_f64, f64::max);
+                obs.set("max_value", max);
+                obs.set("nodes", mesh.nodes.len() as f64);
+                obs.set("triangles", mesh.triangles.len() as f64);
+                obs.set("converged", 1.0);
+            }
+            Err(err) => {
+                obs.set("max_value", f64::NAN);
+                obs.set("nodes", 0.0);
+                obs.set("triangles", 0.0);
+                obs.set("converged", 0.0);
+                let _ = err;
+            }
+        }
         obs
     }
 
     fn render(&self, _t: f64, _y: &[f64], p: &Params) -> Frame {
         let n = p.get_or("n", 10.0).round().clamp(4.0, 24.0) as usize;
-        let (u, _) = fem::solve_poisson_square(n, p.get_or("source", 1.0));
+        let u = fem::solve_poisson_square(n, p.get_or("source", 1.0))
+            .map(|(u, _)| u)
+            .unwrap_or_else(|_| vec![0.0; (n + 1) * (n + 1)]);
         let mut f = Frame::default();
         f.field(Field2D {
             nx: n + 1,

@@ -253,6 +253,65 @@ pub fn normalize(input: &str) -> String {
     s
 }
 
+/// Normalise LaTeX-like input, rejecting malformed commands and braces.
+///
+/// `normalize` remains lenient for display previews; the parser uses this
+/// checked variant so an unknown command cannot silently become a variable.
+pub fn normalize_checked(input: &str) -> Result<String, String> {
+    validate_tex(input)?;
+    Ok(normalize(input))
+}
+
+fn validate_tex(input: &str) -> Result<(), String> {
+    const KNOWN: &[&str] = &[
+        "left", "right", "big", "Big", "bigg", "Bigg", "quad", "qquad", "displaystyle",
+        "textstyle", "limits", "cdot", "times", "ast", "div", "pi", "infty", "frac", "dfrac",
+        "tfrac", "sqrt", "operatorname", "sin", "cos", "tan", "asin", "acos", "atan", "sinh",
+        "cosh", "tanh", "ln", "log", "exp", "abs", "min", "max",
+    ];
+    let chars: Vec<char> = input.chars().collect();
+    let mut i = 0usize;
+    let mut depth = 0i32;
+    while i < chars.len() {
+        match chars[i] {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth < 0 {
+                    return Err(format!("unmatched '}}' at character {i}"));
+                }
+            }
+            '\\' => {
+                let start = i;
+                i += 1;
+                let mut name = String::new();
+                while i < chars.len() && chars[i].is_ascii_alphabetic() {
+                    name.push(chars[i]);
+                    i += 1;
+                }
+                if name.is_empty() {
+                    // Control symbol such as `\,` or `\{`; leave it to
+                    // normalisation to strip or translate.
+                    if i < chars.len() {
+                        i += 1;
+                    }
+                    continue;
+                }
+                if !KNOWN.contains(&name.as_str()) {
+                    return Err(format!("unknown LaTeX command '\\{name}' at character {start}"));
+                }
+                continue;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    if depth != 0 {
+        return Err("unclosed '{' in expression".into());
+    }
+    Ok(())
+}
+
 fn read_group(chars: &[char], i: &mut usize) -> String {
     // i points at '{'; returns the contents.
     if *i < chars.len() && chars[*i] == '{' {
@@ -587,12 +646,23 @@ impl Parser {
             Token::Op('+') => self.parse_expr(25),
             Token::LParen => {
                 let e = self.parse_expr(0)?;
-                if self.peek() == &Token::RParen {
-                    self.next();
+                match self.next() {
+                    Token::RParen => Ok(e),
+                    other => Err(format!("expected ')', found {other:?}")),
                 }
-                Ok(e)
             }
             Token::Func(f) => {
+                // Standard notation: sin^2(x) means (sin(x))^2.
+                if self.peek() == &Token::Op('^') {
+                    self.next();
+                    let exponent = self.parse_expr(30)?;
+                    let argument = self.parse_prefix()?;
+                    return Ok(Ast::Bin(
+                        BinOp::Pow,
+                        Box::new(Ast::Call(f, vec![argument])),
+                        Box::new(exponent),
+                    ));
+                }
                 if self.peek() == &Token::LParen {
                     self.next();
                     let mut args = Vec::new();
@@ -606,10 +676,12 @@ impl Parser {
                             break;
                         }
                     }
-                    if self.peek() == &Token::RParen {
-                        self.next();
+                    match self.next() {
+                        Token::RParen => Ok(Ast::Call(f, args)),
+                        other => {
+                            Err(format!("expected ')' after function arguments, found {other:?}"))
+                        }
                     }
-                    Ok(Ast::Call(f, args))
                 } else {
                     // sin x
                     let e = self.parse_expr(25)?;
@@ -701,7 +773,7 @@ fn ast_contains(ast: &Ast, v: Var) -> bool {
 // ---------------------------------------------------------------------------
 
 pub fn parse_expression(src: &str) -> Result<Ast, String> {
-    let norm = normalize(src);
+    let norm = normalize_checked(src)?;
     if norm.trim().is_empty() {
         return Err("empty expression".into());
     }
@@ -724,7 +796,7 @@ pub fn parse_expression(src: &str) -> Result<Ast, String> {
 }
 
 pub fn parse_equation(src: &str) -> Result<(Ast, Option<Ast>), String> {
-    let norm = normalize(src);
+    let norm = normalize_checked(src)?;
     if norm.trim().is_empty() {
         return Err("empty expression".into());
     }
@@ -1048,6 +1120,51 @@ mod tests {
     fn params() {
         let c = compile("z=a*x").unwrap();
         assert!((eval_at(&c, 2.0, 0.0, 0.0, 0.0, &[3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]) - 6.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn unary_minus_and_power_precedence() {
+        assert!((ev("z=-2^2", 0.0, 0.0, 0.0) + 4.0).abs() < 1e-12);
+        assert!((ev("z=(-2)^2", 0.0, 0.0, 0.0) - 4.0).abs() < 1e-12);
+        assert!((ev("z=2^3^2", 0.0, 0.0, 0.0) - 512.0).abs() < 1e-12);
+        assert!((ev("z=2^-2", 0.0, 0.0, 0.0) - 0.25).abs() < 1e-12);
+        assert!((ev("z=-x^2", 2.0, 0.0, 0.0) + 4.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn implicit_multiplication_and_identifiers() {
+        assert!((ev("z=xy", 2.0, 3.0, 0.0) - 6.0).abs() < 1e-12);
+        assert!((ev("z=sinx", std::f64::consts::FRAC_PI_2, 0.0, 0.0) - 1.0).abs() < 1e-12);
+        assert!((ev("z=2e-3", 0.0, 0.0, 0.0) - 0.002).abs() < 1e-15);
+        assert!((ev("z=e^x", 0.0, 0.0, 0.0) - 1.0).abs() < 1e-12);
+        assert!((ev("z=exp(x)", 0.0, 0.0, 0.0) - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn squared_function_notation() {
+        let v = ev("z=sin^2(x)", std::f64::consts::FRAC_PI_2, 0.0, 0.0);
+        assert!((v - 1.0).abs() < 1e-12);
+        let v = ev("z=sin(x)^2", std::f64::consts::FRAC_PI_2, 0.0, 0.0);
+        assert!((v - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn rejects_missing_closing_delimiters() {
+        let err = compile("z=(x+1").unwrap_err();
+        assert!(err.contains("')'"), "error was {err}");
+        let err = compile("z=sin(x").unwrap_err();
+        assert!(err.contains("')'"), "error was {err}");
+        assert!(compile("z=(x+1))").is_err());
+    }
+
+    #[test]
+    fn rejects_unknown_or_unclosed_latex() {
+        let err = compile(r"z=\unknown{x}").unwrap_err();
+        assert!(err.contains("unknown LaTeX command"), "error was {err}");
+        let err = compile(r"z=\frac{1}{2").unwrap_err();
+        assert!(err.contains("unclosed"), "error was {err}");
+        assert!(compile(r"z=\frac{1}{2}").is_ok());
+        assert!(compile(r"z=\sin\left(x\right)").is_ok());
     }
 }
 

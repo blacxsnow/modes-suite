@@ -24,5 +24,5 @@ pub use model::{
 pub use presets::{SimulationPreset, PRESETS};
 pub use record::Recorder;
 pub use rng::Rng;
-pub use solver::{step, SolverConfig, SolverKind};
+pub use solver::{step, SolverConfig, SolverKind, SolverState, StepError, StepReport};
 pub use spec::SimulationSpec;

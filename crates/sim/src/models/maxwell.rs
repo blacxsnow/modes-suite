@@ -1,5 +1,5 @@
 use crate::model::{Frame, Model, ModelInfo, Observables, ParamDef, Params};
-use crate::solver::SolverConfig;
+use crate::solver::{SolverConfig, SolverState, StepError, StepReport};
 
 const N: usize = 240;
 
@@ -38,7 +38,14 @@ impl Model for Maxwell1D {
         dy.fill(0.0);
     }
 
-    fn step(&self, _t: f64, y: &mut [f64], p: &Params, cfg: &SolverConfig) -> f64 {
+    fn step(
+        &self,
+        _t: f64,
+        y: &mut [f64],
+        p: &Params,
+        cfg: &SolverConfig,
+        _state: &mut SolverState,
+    ) -> Result<StepReport, StepError> {
         let dx = 2.0 / (N - 1) as f64;
         let courant = p.get_or("courant", 0.7).clamp(0.02, 0.95);
         let dt = (courant * dx).min(cfg.clamped_dt());
@@ -53,7 +60,7 @@ impl Model for Maxwell1D {
         }
         y[0] = 0.0;
         y[N - 1] = 0.0;
-        dt
+        Ok(StepReport::fixed(dt))
     }
 
     fn observables(&self, _t: f64, y: &[f64], _p: &Params) -> Observables {
@@ -103,8 +110,9 @@ mod tests {
             ..Default::default()
         };
         let mut t = 0.0;
+        let mut state = SolverState::default();
         for _ in 0..200 {
-            t += model.step(t, &mut y, &p, &cfg);
+            t += model.step(t, &mut y, &p, &cfg, &mut state).unwrap().h;
         }
         assert!(y.iter().all(|v| v.is_finite()));
         assert!(model.observables(t, &y, &p).values["max_E"] > 0.0);

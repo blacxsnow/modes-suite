@@ -1,5 +1,5 @@
 use crate::model::{Frame, Model, ModelInfo, Observables, ParamDef, Params};
-use crate::solver::SolverConfig;
+use crate::solver::{SolverConfig, SolverState, StepError, StepReport};
 
 /// Bouncing ball with a coefficient of restitution.
 pub struct BouncingBall;
@@ -31,13 +31,20 @@ impl Model for BouncingBall {
         dy[1] = -p.get_or("gravity", 9.80665);
     }
 
-    fn step(&self, t: f64, y: &mut [f64], p: &Params, cfg: &SolverConfig) -> f64 {
-        let h = crate::solver::step(self, t, y, p, cfg);
+    fn step(
+        &self,
+        t: f64,
+        y: &mut [f64],
+        p: &Params,
+        cfg: &SolverConfig,
+        state: &mut SolverState,
+    ) -> Result<StepReport, StepError> {
+        let report = crate::solver::step(self, t, y, p, cfg, state)?;
         if y[0] < 0.0 {
             y[0] = -y[0];
             y[1] = -y[1] * p.get_or("restitution", 0.8);
         }
-        h
+        Ok(report)
     }
 
     fn observables(&self, _t: f64, y: &[f64], p: &Params) -> Observables {
@@ -68,7 +75,10 @@ mod tests {
         let mut y = m.initial(&p);
         let cfg = SolverConfig { kind: SolverKind::Rk4, dt: 0.001, ..Default::default() };
         let mut t = 0.0;
-        for _ in 0..5000 { t += m.step(t, &mut y, &p, &cfg); }
+        let mut state = SolverState::default();
+        for _ in 0..5000 {
+            t += m.step(t, &mut y, &p, &cfg, &mut state).unwrap().h;
+        }
         assert!(y[0] >= -1e-9 && y[0].is_finite());
     }
 }

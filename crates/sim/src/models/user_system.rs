@@ -164,7 +164,10 @@ mod tests {
         let mut y = m.initial(&p);
         let cfg = SolverConfig { kind: SolverKind::Rk4, dt: 0.001, ..Default::default() };
         let mut t = 0.0;
-        for _ in 0..1000 { t += step(&m, t, &mut y, &p, &cfg); }
+        let mut state = crate::solver::SolverState::default();
+        for _ in 0..1000 {
+            t += step(&m, t, &mut y, &p, &cfg, &mut state).unwrap().h;
+        }
         assert!((y[0] - t.cos()).abs() < 1e-4, "q1={}", y[0]);
     }
 

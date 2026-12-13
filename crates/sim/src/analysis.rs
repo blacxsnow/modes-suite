@@ -1,4 +1,5 @@
 use crate::model::{Model, Params};
+use crate::solver::{SolverConfig, SolverKind, SolverState};
 use num::linalg::{solve_linear, Mat};
 
 /// Numerical Jacobian of the model derivative at `(t, y)`.
@@ -40,7 +41,7 @@ pub fn equilibrium<M: Model + ?Sized>(
             return Some(y);
         }
         let jac = jacobian(model, t, &y, p);
-        let delta = solve_linear(jac, f.iter().map(|v| -v).collect());
+        let delta = solve_linear(jac, f.iter().map(|v| -v).collect()).ok()?;
         for i in 0..n {
             y[i] += delta[i];
         }
@@ -106,18 +107,21 @@ pub fn lyapunov<M: Model + ?Sized>(
     let mut a = y0.to_vec();
     let mut b = y0.to_vec();
     b[0] += perturbation;
-    let cfg = crate::solver::SolverConfig {
-        kind: crate::solver::SolverKind::Rk4,
+    let cfg = SolverConfig {
+        kind: SolverKind::Rk4,
         dt,
         ..Default::default()
     };
+    let mut state_a = SolverState::default();
+    let mut state_b = SolverState::default();
     let mut t = t0;
     let mut sum = 0.0;
     let mut count = 0;
     let nsteps = ((duration / dt) as usize).min(steps).max(1);
     for _ in 0..nsteps {
-        t += crate::solver::step(model, t, &mut a, p, &cfg);
-        crate::solver::step(model, t, &mut b, p, &cfg);
+        let report = crate::solver::step(model, t, &mut a, p, &cfg, &mut state_a).ok()?;
+        t += report.h;
+        crate::solver::step(model, t, &mut b, p, &cfg, &mut state_b).ok()?;
         let mut norm2 = 0.0;
         for i in 0..n {
             let d = b[i] - a[i];

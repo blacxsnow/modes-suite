@@ -69,7 +69,10 @@ mod tests {
         let e0 = m.observables(0.0, &y, &p).energy.unwrap();
         let cfg = SolverConfig { kind: SolverKind::Rk4, dt: 0.001, ..Default::default() };
         let mut t = 0.0;
-        for _ in 0..5000 { t += step(&m, t, &mut y, &p, &cfg); }
+        let mut state = crate::solver::SolverState::default();
+        for _ in 0..5000 {
+            t += step(&m, t, &mut y, &p, &cfg, &mut state).unwrap().h;
+        }
         let e1 = m.observables(t, &y, &p).energy.unwrap();
         assert!((e1 - e0).abs() < 1e-3);
     }

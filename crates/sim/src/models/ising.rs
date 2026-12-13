@@ -1,6 +1,6 @@
 use crate::model::{Field2D, Frame, Model, ModelInfo, Observables, Palette, ParamDef, Params};
 use crate::rng::Rng;
-use crate::solver::SolverConfig;
+use crate::solver::{SolverConfig, SolverState, StepError, StepReport};
 use std::sync::Mutex;
 
 const N: usize = 32;
@@ -79,7 +79,14 @@ impl Model for Ising2D {
         dy.fill(0.0);
     }
 
-    fn step(&self, _t: f64, y: &mut [f64], p: &Params, _cfg: &SolverConfig) -> f64 {
+    fn step(
+        &self,
+        _t: f64,
+        y: &mut [f64],
+        p: &Params,
+        _cfg: &SolverConfig,
+        _state: &mut SolverState,
+    ) -> Result<StepReport, StepError> {
         let temp = p.get_or("temperature", 2.2).max(1e-6);
         let j_couple = p.get_or("J", 1.0);
         let field = p.get_or("field", 0.0);
@@ -87,7 +94,7 @@ impl Model for Ising2D {
         let attempts = N * N * sweeps;
         let mut rng = match self.rng.lock() {
             Ok(r) => r,
-            Err(_) => return 0.0,
+            Err(poisoned) => poisoned.into_inner(),
         };
         for _ in 0..attempts {
             let i = (rng.next_u64() as usize) % N;
@@ -100,7 +107,7 @@ impl Model for Ising2D {
                 y[k] = -s;
             }
         }
-        0.05
+        Ok(StepReport::fixed(0.05))
     }
 
     fn observables(&self, _t: f64, y: &[f64], p: &Params) -> Observables {
@@ -144,7 +151,8 @@ mod tests {
         let mut y = m.initial(&p);
         let cfg = SolverConfig::default();
         for _ in 0..20 {
-            m.step(0.0, &mut y, &p, &cfg);
+            m.step(0.0, &mut y, &p, &cfg, &mut SolverState::default())
+                .unwrap();
         }
         assert!(y.iter().all(|v| *v == 1.0 || *v == -1.0));
         let obs = m.observables(0.0, &y, &p);

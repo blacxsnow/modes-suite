@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+- Dense linear solves now return `Result` and reject singular, ill-conditioned,
+  non-square and residual-failing systems instead of silently returning `b`.
+- Adaptive RK45 separates absolute/relative tolerances, persists its suggested
+  step across calls, reports rejected attempts and fails explicitly when the
+  tolerance cannot be met.
+- Implicit solvers report Newton convergence and linear-solve failures; an
+  unconverged iterate is never accepted.
+- FFT/IFFT validate empty, non-power-of-two and non-finite input, and return a
+  structured error.
+- The fluid projection uses SOR with a residual criterion, conservative
+  divergence/gradient pairing and a diffusion timestep limit; 3D heat diffusion
+  subcycles to the explicit stability limit. Tests now measure divergence,
+  residuals and coarse/fine agreement.
+- FEM Poisson assembly is sparse CSR with Jacobi-preconditioned CG, validated
+  against a manufactured solution with an O(h²) convergence test.
+- The parser requires closing delimiters, supports `sin^2(x)`, and the checked
+  normaliser rejects unknown LaTeX commands and unclosed brace groups.
+- The GPU N-body kernel batches all substeps into one submission and drops the
+  unused uniform field.
+- Idle pacing and GPU adapter/present-mode helpers moved out of `main.rs` into
+  `platform.rs` with their tests.
+
 ## 1.0.0
 
 - Native Rust + wgpu + egui 2D/3D/ND graphing application.

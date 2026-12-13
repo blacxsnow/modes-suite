@@ -1,6 +1,6 @@
 use crate::model::{Frame, Model, ModelInfo, Observables, ParamDef, Params};
 use crate::rng::Rng;
-use crate::solver::SolverConfig;
+use crate::solver::{SolverConfig, SolverState, StepError, StepReport};
 
 pub const N: usize = 512;
 
@@ -65,7 +65,14 @@ impl Model for NBodyGpuModel {
         }
     }
 
-    fn step(&self, _t: f64, y: &mut [f64], p: &Params, cfg: &SolverConfig) -> f64 {
+    fn step(
+        &self,
+        _t: f64,
+        y: &mut [f64],
+        p: &Params,
+        cfg: &SolverConfig,
+        _state: &mut SolverState,
+    ) -> Result<StepReport, StepError> {
         let dt = cfg.clamped_dt();
         let g = p.get_or("G", 1.0);
         let soft = p.get_or("softening", 0.012).powi(2);
@@ -92,7 +99,7 @@ impl Model for NBodyGpuModel {
             y[i * 4] = xi + vx * dt;
             y[i * 4 + 1] = yi + vy * dt;
         }
-        dt
+        Ok(StepReport::fixed(dt))
     }
 
     fn observables(&self, _t: f64, y: &[f64], p: &Params) -> Observables {

@@ -74,7 +74,9 @@ mod tests {
         };
         let mut t = 0.0;
         for _ in 0..2000 {
-            t += step(&model, t, &mut y, &p, &cfg);
+            t += step(&model, t, &mut y, &p, &cfg, &mut Default::default())
+                .unwrap()
+                .h;
         }
         assert!(y.iter().all(|v| v.is_finite()));
         assert!(model.observables(t, &y, &p).energy.is_some());

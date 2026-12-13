@@ -451,7 +451,9 @@ mod tests {
             ..Default::default()
         };
         while t < t_end {
-            t += step(model, t, &mut y, p, &cfg);
+            t += step(model, t, &mut y, p, &cfg, &mut Default::default())
+                .unwrap()
+                .h;
         }
         (y, t)
     }

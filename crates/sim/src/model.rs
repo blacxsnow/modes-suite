@@ -229,16 +229,29 @@ pub trait Model: Send + Sync {
         crate::solver::SolverKind::Rk4
     }
 
+    /// Largest explicit timestep this model can take stably, if known.
+    ///
+    /// Models with a CFL/diffusion restriction should return it here so the UI
+    /// and callers can avoid unstable configurations.
+    fn max_stable_dt(&self, _params: &Params) -> Option<f64> {
+        None
+    }
+
     /// Advance one step. Models that need operator splitting or semi-Lagrangian
     /// updates can override this; the default is the configured ODE solver.
+    ///
+    /// Errors are explicit: a solver that cannot meet its tolerance or whose
+    /// nonlinear solve fails must return `Err` rather than leave a silently
+    /// invalid state behind.
     fn step(
         &self,
         t: f64,
         y: &mut [f64],
         params: &Params,
         cfg: &crate::solver::SolverConfig,
-    ) -> f64 {
-        crate::solver::step(self, t, y, params, cfg)
+        state: &mut crate::solver::SolverState,
+    ) -> Result<crate::solver::StepReport, crate::solver::StepError> {
+        crate::solver::step(self, t, y, params, cfg, state)
     }
 
     fn observables(&self, _t: f64, y: &[f64], params: &Params) -> Observables {

@@ -21,6 +21,7 @@ pub struct Simulation {
     pub state: Vec<f64>,
     pub time: f64,
     pub steps: u64,
+    pub solver_state: sim::SolverState,
     pub running: bool,
     pub speed: f64,
     pub accumulator: f64,
@@ -108,6 +109,7 @@ impl Default for Simulation {
             state,
             time: 0.0,
             steps: 0,
+            solver_state: sim::SolverState::default(),
             running: false,
             speed: 1.0,
             accumulator: 0.0,
@@ -237,6 +239,7 @@ impl Simulation {
         self.spec.initial = self.state.clone();
         self.time = 0.0;
         self.steps = 0;
+        self.solver_state.reset();
         self.accumulator = 0.0;
         self.trail.clear();
         self.recorder.clear();
@@ -281,8 +284,20 @@ impl Simulation {
             self.state = state.iter().map(|v| *v as f64).collect();
             dt
         } else {
-            self.model
-                .step(self.time, &mut self.state, &self.spec.params, &self.spec.solver)
+            match self.model.step(
+                self.time,
+                &mut self.state,
+                &self.spec.params,
+                &self.spec.solver,
+                &mut self.solver_state,
+            ) {
+                Ok(report) => report.h,
+                Err(err) => {
+                    self.status = format!("Solver: {err}");
+                    self.running = false;
+                    return 0.0;
+                }
+            }
         };
         self.time += h;
         self.steps += 1;
@@ -357,6 +372,11 @@ impl Simulation {
             let used = self.step_once();
             self.accumulator = (self.accumulator - used).max(0.0);
             guard += 1;
+            if !self.running {
+                // The solver failed (or the user paused); do not spin on the
+                // same accumulator with a step that cannot advance.
+                break;
+            }
         }
         if guard >= 2000 {
             self.status = "Simulation is behind real time".into();
@@ -537,8 +557,12 @@ impl Simulation {
                 let mut state = model.initial(&p);
                 let mut time = 0.0;
                 let mut steps = 0u32;
+                let mut solver_state = sim::SolverState::default();
                 while time < duration && steps < 200_000 {
-                    let h = model.step(time, &mut state, &p, &solver);
+                    let h = match model.step(time, &mut state, &p, &solver, &mut solver_state) {
+                        Ok(report) => report.h,
+                        Err(_) => break,
+                    };
                     if !h.is_finite() || h <= 0.0 {
                         break;
                     }
@@ -579,8 +603,12 @@ impl Simulation {
         let mut state = model.initial(&p);
         let mut time = 0.0;
         let mut steps = 0u32;
+        let mut solver_state = sim::SolverState::default();
         while time < duration && steps < 200_000 {
-            let h = model.step(time, &mut state, &p, &self.spec.solver);
+            let h = match model.step(time, &mut state, &p, &self.spec.solver, &mut solver_state) {
+                Ok(report) => report.h,
+                Err(_) => break,
+            };
             if !h.is_finite() || h <= 0.0 {
                 break;
             }
@@ -763,8 +791,12 @@ impl Simulation {
             let mut y = model.initial(&p);
             let mut time = 0.0;
             let mut n = 0u32;
+            let mut solver_state = sim::SolverState::default();
             while time < duration && n < 200_000 {
-                let h = model.step(time, &mut y, &p, &solver);
+                let h = match model.step(time, &mut y, &p, &solver, &mut solver_state) {
+                    Ok(report) => report.h,
+                    Err(_) => break,
+                };
                 if !h.is_finite() || h <= 0.0 {
                     break;
                 }
@@ -1120,12 +1152,20 @@ fn controls(ui: &mut egui::Ui, sim: &mut Simulation) {
                 .range(0.000001..=0.25)
                 .prefix("dt "),
         );
-        ui.add(
-            egui::DragValue::new(&mut sim.spec.solver.tolerance)
-                .speed(1e-7)
-                .range(1e-12..=1e-2)
-                .prefix("tol "),
-        );
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::DragValue::new(&mut sim.spec.solver.rtol)
+                    .speed(1e-7)
+                    .range(1e-12..=1e-2)
+                    .prefix("rtol "),
+            );
+            ui.add(
+                egui::DragValue::new(&mut sim.spec.solver.atol)
+                    .speed(1e-10)
+                    .range(1e-15..=1e-3)
+                    .prefix("atol "),
+            );
+        });
     });
 
     ui.collapsing("Initial state", |ui| {
@@ -1985,7 +2025,9 @@ fn draw_fft(
             num::Complex::new((v - mean) * w, 0.0)
         })
         .collect();
-    num::fft(&mut data);
+    if num::fft(&mut data).is_err() {
+        return;
+    }
     let half = n / 2;
     let mut mags = Vec::with_capacity(half);
     let mut peak = 1e-12_f64;

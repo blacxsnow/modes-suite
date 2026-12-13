@@ -40,9 +40,13 @@ where
         };
         let mut y = initial.to_vec();
         let mut t = 0.0;
+        let mut solver_state = crate::solver::SolverState::default();
         let steps = (t_end / dt).round() as usize;
         for _ in 0..steps {
-            let h = crate::solver::step(model, t, &mut y, params, &cfg);
+            let h = match crate::solver::step(model, t, &mut y, params, &cfg, &mut solver_state) {
+                Ok(report) => report.h,
+                Err(_) => break,
+            };
             if !h.is_finite() || h <= 0.0 {
                 break;
             }

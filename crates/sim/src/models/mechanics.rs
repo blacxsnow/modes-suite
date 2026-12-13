@@ -461,7 +461,9 @@ mod tests {
             ..Default::default()
         };
         while t < t_end {
-            t += step(model, t, &mut y, p, &cfg);
+            t += step(model, t, &mut y, p, &cfg, &mut Default::default())
+                .unwrap()
+                .h;
         }
         (y, t)
     }
@@ -591,7 +593,9 @@ mod symplectic_tests {
         };
         let mut t = 0.0;
         for _ in 0..20_000 {
-            t += step(&model, t, &mut y, &p, &cfg);
+            t += step(&model, t, &mut y, &p, &cfg, &mut Default::default())
+                .unwrap()
+                .h;
         }
         let e1 = model.observables(t, &y, &p).energy.unwrap();
         assert!((e1 - e0).abs() < 1e-3, "energy drift {}", (e1 - e0).abs());
@@ -628,7 +632,9 @@ mod symplectic_tests {
         };
         let mut t = 0.0;
         for _ in 0..100 {
-            t += step(&model, t, &mut y, &p, &cfg);
+            t += step(&model, t, &mut y, &p, &cfg, &mut Default::default())
+                .unwrap()
+                .h;
         }
         assert!(y[0].abs() < 1.0, "stiff value {}", y[0]);
         assert!(y[0].is_finite());

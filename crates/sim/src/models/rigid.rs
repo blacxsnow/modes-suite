@@ -73,7 +73,9 @@ mod tests {
         };
         let mut t = 0.0;
         for _ in 0..5000 {
-            t += step(&m, t, &mut y, &p, &cfg);
+            t += step(&m, t, &mut y, &p, &cfg, &mut Default::default())
+                .unwrap()
+                .h;
         }
         let e1 = m.observables(t, &y, &p).energy.unwrap();
         assert!((e1 - e0).abs() < 1e-3, "energy drift {}", (e1 - e0).abs());

@@ -336,7 +336,7 @@ pub fn build(
             scroll.bar_width = 8.0;
             scroll.bar_inner_margin = 14.0;
             scroll.bar_outer_margin = 3.0;
-            scroll.content_margin = egui::Margin::symmetric(3, 4);
+            scroll.content_margin = egui::Margin::symmetric(8, 6);
             scroll.foreground_color = true;
             list_style.spacing.scroll = scroll;
             list_style.visuals.widgets.inactive.fg_stroke.color = egui::Color32::from_gray(150);
@@ -638,6 +638,33 @@ pub fn build(
     crate::guide::window(root.ctx(), show_guide, state, actions);
 }
 
+/// A light divider between two sibling items in the expression list.
+fn item_divider(ui: &mut egui::Ui) {
+    ui.add_space(4.0);
+    ui.separator();
+    ui.add_space(6.0);
+}
+
+/// A tinted, indented panel for a row's secondary controls (field density,
+/// parametric ranges, 2D parameter range). Keeping these visually attached to
+/// the item above avoids the list looking like a wall of unrelated controls.
+fn settings_panel(ui: &mut egui::Ui, accent: [u8; 3], add: impl FnOnce(&mut egui::Ui)) {
+    let fill = ui.visuals().faint_bg_color;
+    let accent = egui::Color32::from_rgb(accent[0], accent[1], accent[2]);
+    ui.horizontal(|ui| {
+        ui.add_space(26.0);
+        egui::Frame::new()
+            .fill(fill)
+            .stroke(egui::Stroke::new(1.0, accent.gamma_multiply(0.22)))
+            .corner_radius(4.0)
+            .inner_margin(egui::Margin::symmetric(7, 4))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width().max(120.0));
+                ui.horizontal(add);
+            });
+    });
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_items(
     ui: &mut egui::Ui,
@@ -651,7 +678,8 @@ fn render_items(
     editing_expr: &mut Option<u64>,
     mode: Mode,
 ) {
-    for item in items.iter_mut() {
+    let item_count = items.len();
+    for (index, item) in items.iter_mut().enumerate() {
         match item {
             Item::Expr(e) => {
                 let row_w = ui.max_rect().width();
@@ -730,27 +758,43 @@ fn render_items(
                         }
                     }
                     focus_order.push(e.id);
-                    if ui
-                        .add_sized(
-                            [38.0, 18.0],
-                            egui::DragValue::new(&mut e.alpha)
-                                .speed(0.02)
-                                .range(0.0..=1.0)
-                                .max_decimals(2),
-                        )
-                        .on_hover_text("Opacity (0 transparent … 1 opaque)")
-                        .changed()
-                    {
-                        actions.alpha_changed = true;
-                    }
-                    let eye = if e.visible { "on" } else { "off" };
-                    if ui.small_button(eye).on_hover_text("Show / hide").clicked() {
-                        e.visible = !e.visible;
-                        actions.scene_now = true;
-                    }
-                    if ui.small_button("x").on_hover_text("Delete").clicked() {
-                        removals.push(e.id);
-                    }
+                    // Keep the opacity / visibility / delete controls in fixed
+                    // right-aligned columns so every row lines up regardless of
+                    // how wide its typeset formula is.
+                    ui.with_layout(
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            if ui
+                                .add_sized([22.0, 20.0], egui::Button::new("x"))
+                                .on_hover_text("Delete")
+                                .clicked()
+                            {
+                                removals.push(e.id);
+                            }
+                            let eye = if e.visible { "on" } else { "off" };
+                            if ui
+                                .add_sized([34.0, 20.0], egui::Button::new(eye))
+                                .on_hover_text("Show / hide")
+                                .clicked()
+                            {
+                                e.visible = !e.visible;
+                                actions.scene_now = true;
+                            }
+                            if ui
+                                .add_sized(
+                                    [42.0, 20.0],
+                                    egui::DragValue::new(&mut e.alpha)
+                                        .speed(0.02)
+                                        .range(0.0..=1.0)
+                                        .max_decimals(2),
+                                )
+                                .on_hover_text("Opacity (0 transparent … 1 opaque)")
+                                .changed()
+                            {
+                                actions.alpha_changed = true;
+                            }
+                        },
+                    );
                 });
                 if editing && !e.source.trim().is_empty() {
                     ui.horizontal(|ui| {
@@ -762,27 +806,27 @@ fn render_items(
                     ui.colored_label(egui::Color32::from_rgb(180, 40, 40), err);
                 }
                 if mode == Mode::Two && math::classify_2d(&e.source).is_some() {
-                    ui.horizontal(|ui| {
-                        ui.add_space(28.0);
+                    let accent = e.color;
+                    let mut ch = false;
+                    settings_panel(ui, accent, |ui| {
                         ui.weak("t");
-                        let mut ch = false;
                         ch |= ui
                             .add_sized([56.0, 18.0], egui::DragValue::new(&mut e.u[0]).speed(0.05))
                             .changed();
                         ch |= ui
                             .add_sized([56.0, 18.0], egui::DragValue::new(&mut e.u[1]).speed(0.05))
                             .changed();
-                        if ch {
-                            actions.scene_now = true;
-                        }
                     });
+                    if ch {
+                        actions.scene_now = true;
+                    }
                 }
                 match classify_source(&e.source) {
                     ExprKind::Parametric if mode.is_3d() => {
-                        ui.horizontal(|ui| {
-                            ui.add_space(28.0);
+                        let accent = e.color;
+                        let mut ch = false;
+                        settings_panel(ui, accent, |ui| {
                             ui.weak("u");
-                            let mut ch = false;
                             ch |= ui
                                 .add_sized(
                                     [52.0, 18.0],
@@ -795,6 +839,7 @@ fn render_items(
                                     egui::DragValue::new(&mut e.u[1]).speed(0.1),
                                 )
                                 .changed();
+                            ui.add_space(6.0);
                             ui.weak("v");
                             ch |= ui
                                 .add_sized(
@@ -808,16 +853,16 @@ fn render_items(
                                     egui::DragValue::new(&mut e.v[1]).speed(0.1),
                                 )
                                 .changed();
-                            if ch {
-                                actions.scene_now = true;
-                            }
                         });
+                        if ch {
+                            actions.scene_now = true;
+                        }
                     }
                     ExprKind::Vector => {
-                        ui.horizontal(|ui| {
-                            ui.add_space(28.0);
+                        let accent = e.color;
+                        let mut ch = false;
+                        settings_panel(ui, accent, |ui| {
                             ui.weak("density");
-                            let mut ch = false;
                             ch |= ui
                                 .add_sized(
                                     [44.0, 18.0],
@@ -834,19 +879,24 @@ fn render_items(
                                 format!("{} arrows", d * d * d)
                             };
                             ui.weak(count);
-                            ui.weak("scale");
-                            ch |= ui
-                                .add_sized(
-                                    [48.0, 18.0],
-                                    egui::DragValue::new(&mut e.vscale)
-                                        .speed(0.05)
-                                        .range(0.05..=4.0),
-                                )
-                                .changed();
-                            if ch {
-                                actions.scene_now = true;
-                            }
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ch |= ui
+                                        .add_sized(
+                                            [48.0, 18.0],
+                                            egui::DragValue::new(&mut e.vscale)
+                                                .speed(0.05)
+                                                .range(0.05..=4.0),
+                                        )
+                                        .changed();
+                                    ui.weak("scale");
+                                },
+                            );
                         });
+                        if ch {
+                            actions.scene_now = true;
+                        }
                     }
                     _ => {}
                 }
@@ -979,6 +1029,9 @@ fn render_items(
                     });
                 }
             }
+        }
+        if index + 1 < item_count {
+            item_divider(ui);
         }
         let _ = depth;
     }

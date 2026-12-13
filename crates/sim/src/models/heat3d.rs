@@ -1,4 +1,5 @@
 use crate::model::{Field2D, Frame, Model, ModelInfo, Observables, Palette, ParamDef, Params};
+use crate::solver::{SolverConfig, SolverKind, SolverState, StepError, StepReport};
 
 const N: usize = 18;
 
@@ -65,6 +66,46 @@ impl Model for Heat3D {
         }
     }
 
+    fn max_stable_dt(&self, p: &Params) -> Option<f64> {
+        let alpha = p.get_or("alpha", 0.08);
+        if alpha <= 0.0 {
+            return None;
+        }
+        // Forward-Euler diffusion limit in 3D on a uniform grid:
+        // dt <= dx^2 / (6 alpha). Use a 10% safety margin.
+        let dx = 2.0 / (N - 1) as f64;
+        Some(0.9 * dx * dx / (6.0 * alpha))
+    }
+
+    fn step(
+        &self,
+        _t: f64,
+        y: &mut [f64],
+        p: &Params,
+        cfg: &SolverConfig,
+        _state: &mut SolverState,
+    ) -> Result<StepReport, StepError> {
+        let target = cfg.clamped_dt();
+        let limit = self.max_stable_dt(p).unwrap_or(target);
+        if !limit.is_finite() || limit <= 0.0 {
+            return Err(StepError::NonFinite { h: target });
+        }
+        let substeps = ((target / limit).ceil() as usize).max(1).min(10_000);
+        let h = target / substeps as f64;
+        let sub_cfg = SolverConfig {
+            kind: SolverKind::Rk4,
+            dt: h,
+            min_dt: h,
+            max_dt: h,
+            ..*cfg
+        };
+        let mut local = SolverState::default();
+        for _ in 0..substeps {
+            crate::solver::step(self, _t, y, p, &sub_cfg, &mut local)?;
+        }
+        Ok(StepReport::fixed(target))
+    }
+
     fn observables(&self, _t: f64, y: &[f64], _p: &Params) -> Observables {
         let mean = y.iter().sum::<f64>() / y.len() as f64;
         let max = y.iter().copied().fold(0.0_f64, f64::max);
@@ -101,6 +142,24 @@ impl Model for Heat3D {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn run(dt: f64, t_end: f64) -> Vec<f64> {
+        let m = Heat3D;
+        let p = Params::new();
+        let mut y = m.initial(&p);
+        let cfg = SolverConfig {
+            dt,
+            ..Default::default()
+        };
+        let mut state = SolverState::default();
+        let mut t = 0.0;
+        while t < t_end - 1e-12 {
+            let report = m.step(t, &mut y, &p, &cfg, &mut state).unwrap();
+            t += report.h;
+        }
+        y
+    }
+
     #[test]
     fn heat3d_is_finite() {
         let m = Heat3D;
@@ -108,5 +167,46 @@ mod tests {
         let y = m.initial(&p);
         assert!(y.iter().all(|v| v.is_finite()));
         assert!(m.observables(0.0, &y, &p).values["max_temperature"] > 0.0);
+    }
+
+    #[test]
+    fn stability_limit_is_model_provided() {
+        let m = Heat3D;
+        let p = Params::new();
+        let limit = m.max_stable_dt(&p).unwrap();
+        // dx^2 / (6 alpha) for N=18, alpha=0.08, with a safety factor.
+        let dx = 2.0 / 17.0;
+        let expected = 0.9 * dx * dx / (6.0 * 0.08);
+        assert!((limit - expected).abs() < 1e-12);
+    }
+
+    #[test]
+    fn unstable_request_is_substepped_and_stays_bounded() {
+        let m = Heat3D;
+        let p = Params::new();
+        let initial = m.initial(&p);
+        let limit = m.max_stable_dt(&p).unwrap();
+        // Deliberately request a step several times past the explicit limit.
+        let y = run(limit * 4.0, 1.0);
+        assert!(y.iter().all(|v| v.is_finite()));
+        let peak = y.iter().copied().fold(0.0_f64, f64::max);
+        let initial_peak = initial.iter().copied().fold(0.0_f64, f64::max);
+        assert!(peak <= initial_peak + 1e-12);
+        let mean = y.iter().sum::<f64>() / y.len() as f64;
+        assert!(mean.is_finite() && mean >= 0.0);
+    }
+
+    #[test]
+    fn large_step_matches_small_step_reference() {
+        // The model subcycles internally, so a coarse request must agree with a
+        // fine reference trajectory over the same physical time.
+        let coarse = run(0.1, 0.5);
+        let fine = run(0.002, 0.5);
+        let diff = coarse
+            .iter()
+            .zip(&fine)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f64, f64::max);
+        assert!(diff < 1e-3, "coarse/fine mismatch {diff}");
     }
 }

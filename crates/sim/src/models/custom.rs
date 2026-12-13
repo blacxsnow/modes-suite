@@ -126,7 +126,9 @@ mod tests {
         };
         let mut t = 0.0;
         for _ in 0..1000 {
-            t += step(&model, t, &mut y, &p, &cfg);
+            t += step(&model, t, &mut y, &p, &cfg, &mut Default::default())
+                .unwrap()
+                .h;
         }
         assert!(y[0].is_finite() && y[1].is_finite());
         assert!((y[0] - t.cos()).abs() < 1e-5, "x={}", y[0]);

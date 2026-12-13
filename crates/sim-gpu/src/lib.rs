@@ -11,10 +11,6 @@ struct U {
   dt: f32,
   g: f32,
   soft: f32,
-  steps: u32,
-  pad0: u32,
-  pad1: u32,
-  pad2: u32,
 };
 @group(0) @binding(0) var<storage, read> src: array<vec4<f32>>;
 @group(0) @binding(1) var<storage, read_write> dst: array<vec4<f32>>;
@@ -45,10 +41,6 @@ struct Uniform {
     dt: f32,
     g: f32,
     soft: f32,
-    steps: u32,
-    pad0: u32,
-    pad1: u32,
-    pad2: u32,
 }
 
 pub struct NBodyGpu {
@@ -202,21 +194,21 @@ impl NBodyGpu {
             dt,
             g,
             soft,
-            steps: steps.max(1),
-            pad0: 0,
-            pad1: 0,
-            pad2: 0,
         };
         self.queue
             .write_buffer(&self.particles[self.flip], 0, bytemuck::cast_slice(&state[..need]));
         self.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
+
+        // Encode every substep and the readback copy into one command buffer
+        // and submit once. Passes execute in order with implicit barriers, so
+        // this is equivalent to per-step submission without the CPU overhead.
+        let mut enc = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("sim-gpu-batched"),
+            });
         for _ in 0..steps.max(1) {
-            let mut enc = self
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("sim-gpu-encoder"),
-                });
             {
                 let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("sim-gpu-pass"),
@@ -227,14 +219,8 @@ impl NBodyGpu {
                 let groups = ((self.n as u32) + 63) / 64;
                 pass.dispatch_workgroups(groups, 1, 1);
             }
-            self.queue.submit([enc.finish()]);
             self.flip = 1 - self.flip;
         }
-        let mut enc = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("sim-gpu-copy"),
-            });
         enc.copy_buffer_to_buffer(
             &self.particles[self.flip],
             0,
