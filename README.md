@@ -175,6 +175,8 @@ modes --screenshot graph.png                   # export the graph area and exit
   Animation ping-pongs between the bounds; dragging a slider pauses it. The
   value box accepts exact decimals (no step rounding); typing a value outside
   the slider range widens the range instead of clamping it.
+- Greek symbols (`\sigma`, `\alpha`, …) automatically use a free parameter slot
+  and are labelled with their symbol in the parameter panel.
 - Undo/redo, JSON import/export, autosave and PNG export.
 - 2D / 3D / ND graph modes in the View menu.
 - Simulation workbench with ODE/PDE models, solver controls, plots and diagnostics.

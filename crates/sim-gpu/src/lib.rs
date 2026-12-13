@@ -51,8 +51,14 @@ pub struct NBodyGpu {
     particles: [wgpu::Buffer; 2],
     uniform: wgpu::Buffer,
     staging: wgpu::Buffer,
+    pending: Option<PendingReadback>,
     flip: usize,
     n: usize,
+}
+
+struct PendingReadback {
+    need: usize,
+    rx: mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
 }
 
 impl NBodyGpu {
@@ -166,6 +172,7 @@ impl NBodyGpu {
             particles,
             uniform,
             staging,
+            pending: None,
             flip: 0,
             n,
         }
@@ -177,6 +184,7 @@ impl NBodyGpu {
 
     /// Advance the state by `steps` semi-implicit steps on the GPU.
     /// State layout is `[x, y, vx, vy]` per particle.
+    /// Blocking compatibility wrapper: submit and wait for the readback.
     pub fn step(
         &mut self,
         state: &mut [f32],
@@ -185,6 +193,34 @@ impl NBodyGpu {
         soft: f32,
         steps: u32,
     ) -> Result<(), String> {
+        if self.pending.is_some() {
+            self.wait_readback(state)?;
+        }
+        self.submit(state, dt, g, soft, steps)?;
+        loop {
+            if self.try_readback(state)? {
+                return Ok(());
+            }
+            let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+        }
+    }
+
+    /// Submit a batch of substeps and start an asynchronous readback.
+    ///
+    /// Returns immediately after enqueuing the work. Call [`Self::try_readback`]
+    /// on a later frame to collect the result. Only one readback may be in
+    /// flight at a time.
+    pub fn submit(
+        &mut self,
+        state: &[f32],
+        dt: f32,
+        g: f32,
+        soft: f32,
+        steps: u32,
+    ) -> Result<(), String> {
+        if self.pending.is_some() {
+            return Err("previous GPU readback is still pending".into());
+        }
         let need = self.n * 4;
         if state.len() < need {
             return Err(format!("state has {} values, need {need}", state.len()));
@@ -235,12 +271,62 @@ impl NBodyGpu {
         slice.map_async(wgpu::MapMode::Read, move |res| {
             let _ = tx.send(res);
         });
-        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
-        match rx.recv() {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => return Err(format!("map failed: {e:?}")),
-            Err(e) => return Err(format!("map channel: {e}")),
+        self.pending = Some(PendingReadback { need, rx });
+        Ok(())
+    }
+
+    pub fn has_pending_readback(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    /// Block until the pending readback (if any) has been copied.
+    pub fn wait_readback(&mut self, state: &mut [f32]) -> Result<(), String> {
+        while self.pending.is_some() {
+            if self.try_readback(state)? {
+                return Ok(());
+            }
+            let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
         }
+        Ok(())
+    }
+
+    /// Discard a pending readback, e.g. when the model or state is reset.
+    pub fn discard_pending(&mut self) {
+        if self.pending.take().is_some() {
+            let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+            self.staging.unmap();
+        }
+    }
+
+    /// Poll the device without blocking and copy the result when ready.
+    ///
+    /// Returns `Ok(true)` when `state` was updated, `Ok(false)` when the GPU is
+    /// still working, and an error if the mapping failed.
+    pub fn try_readback(&mut self, state: &mut [f32]) -> Result<bool, String> {
+        let Some(pending) = self.pending.as_ref() else {
+            return Ok(false);
+        };
+        let need = pending.need;
+        if state.len() < need {
+            return Err(format!("state has {} values, need {need}", state.len()));
+        }
+        match pending.rx.try_recv() {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => {
+                self.pending = None;
+                return Err(format!("map failed: {e:?}"));
+            }
+            Err(mpsc::TryRecvError::Empty) => {
+                let _ = self.device.poll(wgpu::PollType::Poll);
+                return Ok(false);
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.pending = None;
+                return Err("map channel closed".into());
+            }
+        }
+        self.pending = None;
+        let slice = self.staging.slice(..(need * 4) as u64);
         let data = slice
             .get_mapped_range()
             .map_err(|e| format!("mapped range: {e:?}"))?;
@@ -248,7 +334,7 @@ impl NBodyGpu {
         state[..need].copy_from_slice(&floats[..need]);
         drop(data);
         self.staging.unmap();
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -299,6 +385,39 @@ mod tests {
         for (a, b) in state.iter().zip(cpu.iter()) {
             assert!((a - b).abs() < 1e-5, "gpu={a} cpu={b}");
         }
+    }
+
+    #[test]
+    fn async_readback_matches_blocking() {
+        let Some((device, queue)) = device() else {
+            eprintln!("no hardware Vulkan adapter; skipping GPU test");
+            return;
+        };
+        let n = 16;
+        let mut gpu = NBodyGpu::new(&device, &queue, n);
+        let mut state = vec![0.0_f32; n * 4];
+        for i in 0..n {
+            state[i * 4] = (i as f32) * 0.1 - 0.8;
+            state[i * 4 + 1] = ((i * 7) % 5) as f32 * 0.1 - 0.2;
+        }
+        let mut cpu = state.clone();
+        let dt = 0.001;
+        let g = 1.0;
+        let soft = 0.01;
+        gpu.submit(&state, dt, g, soft, 2).expect("submit");
+        assert!(gpu.has_pending_readback());
+        let mut out = state.clone();
+        for _ in 0..100 {
+            if gpu.try_readback(&mut out).expect("readback") {
+                break;
+            }
+            let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        }
+        core::nbody_step(&mut cpu, dt, g, soft, 2);
+        for (a, b) in out.iter().zip(cpu.iter()) {
+            assert!((a - b).abs() < 1e-5, "async gpu={a} cpu={b}");
+        }
+        assert!(!gpu.has_pending_readback());
     }
 
     mod core {

@@ -46,6 +46,12 @@ impl Model for Maxwell1D {
         cfg: &SolverConfig,
         _state: &mut SolverState,
     ) -> Result<StepReport, StepError> {
+        cfg.validate()?;
+        if !y.iter().all(|v| v.is_finite()) {
+            return Err(StepError::NonFinite {
+                h: cfg.clamped_dt(),
+            });
+        }
         let dx = 2.0 / (N - 1) as f64;
         let courant = p.get_or("courant", 0.7).clamp(0.02, 0.95);
         let dt = (courant * dx).min(cfg.clamped_dt());
@@ -60,6 +66,9 @@ impl Model for Maxwell1D {
         }
         y[0] = 0.0;
         y[N - 1] = 0.0;
+        if !y.iter().all(|v| v.is_finite()) {
+            return Err(StepError::NonFinite { h: dt });
+        }
         Ok(StepReport::fixed(dt))
     }
 

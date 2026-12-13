@@ -8,18 +8,46 @@
 /// Compressed sparse row matrix.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CsrMatrix {
-    pub rows: usize,
-    pub cols: usize,
-    pub row_ptr: Vec<usize>,
-    pub col_idx: Vec<usize>,
-    pub values: Vec<f64>,
+    rows: usize,
+    cols: usize,
+    row_ptr: Vec<usize>,
+    col_idx: Vec<usize>,
+    values: Vec<f64>,
 }
 
 impl CsrMatrix {
     /// Build a CSR matrix from `(row, column, value)` triplets.
     ///
-    /// Duplicate entries are summed and explicit zeros are dropped.
+    /// Duplicate entries are summed, explicit zeros are dropped, and
+    /// out-of-range triplets are ignored. Use [`Self::try_from_triplets`] when
+    /// malformed indices should be reported.
     pub fn from_triplets(rows: usize, cols: usize, triplets: &[(usize, usize, f64)]) -> Self {
+        let triples: Vec<(usize, usize, f64)> = triplets
+            .iter()
+            .copied()
+            .filter(|&(r, c, _)| r < rows && c < cols)
+            .collect();
+        Self::build(rows, cols, &triples)
+    }
+
+    /// Fallible triplet constructor that rejects out-of-range indices.
+    pub fn try_from_triplets(
+        rows: usize,
+        cols: usize,
+        triplets: &[(usize, usize, f64)],
+    ) -> Result<Self, CgError> {
+        if triplets
+            .iter()
+            .any(|&(r, c, _)| r >= rows || c >= cols)
+        {
+            return Err(CgError::InvalidMatrix {
+                reason: "triplet index out of range",
+            });
+        }
+        Ok(Self::build(rows, cols, triplets))
+    }
+
+    fn build(rows: usize, cols: usize, triplets: &[(usize, usize, f64)]) -> Self {
         let mut entries: Vec<(usize, usize, f64)> = triplets
             .iter()
             .copied()
@@ -53,6 +81,49 @@ impl CsrMatrix {
             col_idx,
             values,
         }
+    }
+
+    pub fn rows(&self) -> usize {
+        self.rows
+    }
+
+    pub fn cols(&self) -> usize {
+        self.cols
+    }
+
+    /// Check that the internal CSR arrays are structurally consistent.
+    ///
+    /// `conjugate_gradient` calls this before any indexing so a malformed
+    /// matrix produces an error instead of a panic.
+    pub fn validate(&self) -> Result<(), CgError> {
+        if self.row_ptr.len() != self.rows + 1
+            || self.row_ptr.first().copied().unwrap_or(0) != 0
+            || self.row_ptr.last().copied().unwrap_or(0) != self.values.len()
+            || self.values.len() != self.col_idx.len()
+        {
+            return Err(CgError::InvalidMatrix {
+                reason: "CSR row pointers are inconsistent",
+            });
+        }
+        let mut previous = 0usize;
+        for row in 0..self.rows {
+            let start = self.row_ptr[row];
+            let end = self.row_ptr[row + 1];
+            if start < previous || end < start || end > self.values.len() {
+                return Err(CgError::InvalidMatrix {
+                    reason: "CSR row pointers are not monotone",
+                });
+            }
+            for &column in &self.col_idx[start..end] {
+                if column >= self.cols {
+                    return Err(CgError::InvalidMatrix {
+                        reason: "CSR column index out of range",
+                    });
+                }
+            }
+            previous = end;
+        }
+        Ok(())
     }
 
     pub fn nnz(&self) -> usize {
@@ -97,6 +168,9 @@ pub enum CgError {
         rhs_len: usize,
     },
     NonFinite,
+    InvalidMatrix {
+        reason: &'static str,
+    },
     NotPositiveDefinite {
         pivot: f64,
     },
@@ -121,6 +195,7 @@ impl std::fmt::Display for CgError {
                 "CG dimension mismatch: {rows}x{cols} matrix, rhs length {rhs_len}"
             ),
             Self::NonFinite => write!(f, "CG encountered NaN or infinity"),
+            Self::InvalidMatrix { reason } => write!(f, "invalid CSR matrix: {reason}"),
             Self::NotPositiveDefinite { pivot } => {
                 write!(f, "CG matrix is not positive definite (pivot {pivot:e})")
             }
@@ -174,6 +249,7 @@ pub fn conjugate_gradient(
             rhs_len: b.len(),
         });
     }
+    a.validate()?;
     if !b.iter().all(|v| v.is_finite()) || !a.values.iter().all(|v| v.is_finite()) {
         return Err(CgError::NonFinite);
     }
@@ -312,5 +388,54 @@ mod tests {
             conjugate_gradient(&a, &[1.0, 2.0], 1e-10, 10),
             Err(CgError::DimensionMismatch { .. })
         ));
+    }
+
+    #[test]
+    fn try_from_triplets_rejects_out_of_range() {
+        assert!(matches!(
+            CsrMatrix::try_from_triplets(2, 2, &[(2, 0, 1.0)]),
+            Err(CgError::InvalidMatrix { .. })
+        ));
+        assert!(CsrMatrix::try_from_triplets(2, 2, &[(1, 1, 1.0)]).is_ok());
+    }
+
+    #[test]
+    fn cg_rejects_malformed_csr_instead_of_panicking() {
+        // row_ptr says row 0 has three entries, but only two exist.
+        let malformed = CsrMatrix {
+            rows: 2,
+            cols: 2,
+            row_ptr: vec![0, 3, 3],
+            col_idx: vec![0, 1],
+            values: vec![1.0, 1.0],
+        };
+        assert!(matches!(
+            conjugate_gradient(&malformed, &[1.0, 1.0], 1e-10, 10),
+            Err(CgError::InvalidMatrix { .. })
+        ));
+
+        // Column index out of range.
+        let malformed = CsrMatrix {
+            rows: 2,
+            cols: 2,
+            row_ptr: vec![0, 1, 2],
+            col_idx: vec![0, 5],
+            values: vec![1.0, 1.0],
+        };
+        assert!(matches!(
+            conjugate_gradient(&malformed, &[1.0, 1.0], 1e-10, 10),
+            Err(CgError::InvalidMatrix { .. })
+        ));
+    }
+
+    #[test]
+    fn cg_does_not_claim_success_for_nonsymmetric_systems() {
+        let a = CsrMatrix::from_triplets(
+            2,
+            2,
+            &[(0, 0, 1.0), (0, 1, 2.0), (1, 0, 0.0), (1, 1, 1.0)],
+        );
+        let result = conjugate_gradient(&a, &[1.0, 1.0], 1e-10, 10);
+        assert!(result.is_err(), "CG accepted a nonsymmetric matrix");
     }
 }

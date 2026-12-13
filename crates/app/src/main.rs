@@ -5,6 +5,8 @@
 //! presents everything through a native Vulkan swapchain. 2D mode is drawn
 //! directly with egui shapes.
 
+mod brackets;
+mod greek;
 mod graph2d;
 mod guide;
 mod mathview;

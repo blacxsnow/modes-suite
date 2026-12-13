@@ -17,6 +17,7 @@ pub struct Simulation {
     custom: sim::models::custom::CustomOde,
     user_system: sim::models::user_system::UserSystem,
     gpu: Option<sim_gpu::NBodyGpu>,
+    gpu_pending: Option<(f64, u32)>,
     pub spec: SimulationSpec,
     pub state: Vec<f64>,
     pub time: f64,
@@ -71,6 +72,8 @@ pub struct Simulation {
     pub unc_duration: f64,
     pub unc_metric: String,
     pub unc_result: Option<(f64, f64, f64, f64)>,
+    pub unc_samples_ok: u32,
+    pub unc_samples_failed: u32,
     pub fit_param: String,
     pub fit_target: f64,
     pub fit_min: f64,
@@ -87,6 +90,40 @@ pub struct SweepMap {
     pub ys: Vec<f64>,
     pub values: Vec<f64>,
     pub metric: String,
+    /// Grid points whose trajectory failed or did not reach the requested time.
+    pub failed: u32,
+}
+
+#[derive(Clone, Debug)]
+enum EvalError {
+    Solver(String),
+    StepLimit { time: f64, duration: f64 },
+    Incomplete { time: f64, duration: f64 },
+    NonFinite,
+    MissingMetric(String),
+}
+
+impl std::fmt::Display for EvalError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Solver(err) => write!(f, "solver failed: {err}"),
+            Self::StepLimit { time, duration } => write!(
+                f,
+                "step limit reached at t={time:.6} of {duration:.6}"
+            ),
+            Self::Incomplete { time, duration } => write!(
+                f,
+                "trajectory stopped at t={time:.6} of {duration:.6}"
+            ),
+            Self::NonFinite => write!(f, "trajectory produced non-finite values"),
+            Self::MissingMetric(metric) => write!(f, "metric '{metric}' is not available"),
+        }
+    }
+}
+
+#[derive(Debug)]
+struct SimOutcome {
+    obs: Observables,
 }
 
 impl Default for Simulation {
@@ -105,6 +142,7 @@ impl Default for Simulation {
             custom: sim::models::custom::CustomOde::default(),
             user_system: sim::models::user_system::UserSystem::default(),
             gpu: None,
+            gpu_pending: None,
             spec,
             state,
             time: 0.0,
@@ -159,6 +197,8 @@ impl Default for Simulation {
             unc_duration: 1.0,
             unc_metric: String::new(),
             unc_result: None,
+            unc_samples_ok: 0,
+            unc_samples_failed: 0,
             fit_param: String::new(),
             fit_target: 0.0,
             fit_min: 0.0,
@@ -181,10 +221,42 @@ impl Simulation {
             queue,
             sim::models::nbody_gpu::N,
         ));
+        self.gpu_pending = None;
     }
 
     pub fn gpu_active(&self) -> bool {
         self.info().id == "mechanics.nbody_gpu" && self.gpu.is_some()
+    }
+
+    /// Collect a completed asynchronous GPU readback.
+    ///
+    /// With `blocking = false` this polls without waiting; with `blocking =
+    /// true` it waits for the in-flight batch. Returns whether a batch was
+    /// applied.
+    fn collect_gpu_readback(&mut self, blocking: bool) -> Result<bool, String> {
+        let Some((dt, steps)) = self.gpu_pending else {
+            return Ok(false);
+        };
+        let mut buffer: Vec<f32> = self.state.iter().map(|v| *v as f32).collect();
+        let ready = {
+            let gpu = self.gpu.as_mut().ok_or("GPU backend is missing")?;
+            if blocking {
+                gpu.wait_readback(&mut buffer)?;
+                true
+            } else {
+                gpu.try_readback(&mut buffer)?
+            }
+        };
+        if !ready {
+            return Ok(false);
+        }
+        self.state = buffer.into_iter().map(|v| v as f64).collect();
+        self.time += dt * steps as f64;
+        self.steps += steps as u64;
+        self.accumulator -= dt * steps as f64;
+        self.gpu_pending = None;
+        self.record_sample();
+        Ok(true)
     }
 
     pub fn apply_preset(&mut self, preset: &SimulationPreset) {
@@ -234,6 +306,10 @@ impl Simulation {
     }
 
     pub fn reset(&mut self) {
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.discard_pending();
+        }
+        self.gpu_pending = None;
         self.spec.params.ensure_defaults(self.info().params);
         self.state = self.model.initial(&self.spec.params);
         self.spec.initial = self.state.clone();
@@ -266,9 +342,21 @@ impl Simulation {
     }
 
     pub fn step_once(&mut self) -> f64 {
+        let cfg = self.spec.solver;
+        self.step_once_with(&cfg)
+    }
+
+    /// Advance one step with an explicit configuration. The wall-clock
+    /// accumulator uses this to cap adaptive steps to the remaining budget.
+    fn step_once_with(&mut self, cfg: &sim::SolverConfig) -> f64 {
         let started = std::time::Instant::now();
         let h = if self.gpu_active() {
-            let dt = self.spec.solver.dt;
+            if let Err(err) = self.collect_gpu_readback(true) {
+                self.status = format!("GPU: {err}");
+                self.running = false;
+                return 0.0;
+            }
+            let dt = cfg.clamped_dt();
             let g = self.spec.params.get_or("G", 1.0) as f32;
             let soft = self.spec.params.get_or("softening", 0.012).powi(2) as f32;
             let mut state: Vec<f32> = self.state.iter().map(|v| *v as f32).collect();
@@ -288,7 +376,7 @@ impl Simulation {
                 self.time,
                 &mut self.state,
                 &self.spec.params,
-                &self.spec.solver,
+                cfg,
                 &mut self.solver_state,
             ) {
                 Ok(report) => report.h,
@@ -332,49 +420,72 @@ impl Simulation {
         }
     }
 
-    /// Advance by wall-clock time. Fixed-step solvers use an accumulator.
+    /// Advance by wall-clock time. The accumulator is the remaining
+    /// simulation-time budget, not a count of configured timesteps, so an
+    /// adaptive or model-limited step cannot make the simulation run faster
+    /// or slower than real time.
     pub fn advance(&mut self, real_dt: f64) {
         if !self.running {
             return;
         }
-        let dt = self.spec.solver.dt.clamp(
-            self.spec.solver.min_dt,
-            self.spec.solver.max_dt,
-        );
+        let dt = self.spec.solver.clamped_dt();
         self.accumulator += real_dt * self.speed;
         if self.gpu_active() {
-            let steps = (self.accumulator / dt).floor() as u32;
-            if steps > 0 {
-                let steps = steps.min(2000);
-                let g = self.spec.params.get_or("G", 1.0) as f32;
-                let soft = self.spec.params.get_or("softening", 0.012).powi(2) as f32;
-                let mut state: Vec<f32> = self.state.iter().map(|v| *v as f32).collect();
-                let result = self
-                    .gpu
-                    .as_mut()
-                    .expect("gpu active")
-                    .step(&mut state, dt as f32, g, soft, steps);
-                if let Err(err) = result {
+            // Collect the previous batch without blocking, then enqueue the
+            // next one. The CPU state trails the GPU by one batch instead of
+            // stalling every frame on the readback.
+            if let Err(err) = self.collect_gpu_readback(false) {
+                self.status = format!("GPU: {err}");
+                self.running = false;
+                return;
+            }
+            if self.gpu_pending.is_some() {
+                return;
+            }
+            let steps = (self.accumulator.max(0.0) / dt).floor() as u32;
+            if steps == 0 {
+                return;
+            }
+            let steps = steps.min(2000);
+            let g = self.spec.params.get_or("G", 1.0) as f32;
+            let soft = self.spec.params.get_or("softening", 0.012).powi(2) as f32;
+            let state: Vec<f32> = self.state.iter().map(|v| *v as f32).collect();
+            let result = self
+                .gpu
+                .as_mut()
+                .expect("gpu active")
+                .submit(&state, dt as f32, g, soft, steps);
+            match result {
+                Ok(()) => self.gpu_pending = Some((dt, steps)),
+                Err(err) => {
                     self.status = format!("GPU: {err}");
                     self.running = false;
-                    return;
                 }
-                self.state = state.iter().map(|v| *v as f64).collect();
-                self.time += dt * steps as f64;
-                self.steps += steps as u64;
-                self.accumulator = (self.accumulator - dt * steps as f64).max(0.0);
-                self.record_sample();
             }
             return;
         }
         let mut guard = 0;
-        while self.accumulator >= dt && guard < 2000 {
-            let used = self.step_once();
-            self.accumulator = (self.accumulator - used).max(0.0);
+        while self.accumulator > 0.0 && guard < 2000 {
+            let budget = self.accumulator;
+            if budget < self.spec.solver.min_dt {
+                // Wait for more wall time rather than taking a sub-minimum
+                // step; leaving the budget in place preserves pacing.
+                break;
+            }
+            let mut cfg = self.spec.solver;
+            // Never let an adaptive or fixed step advance beyond the time we
+            // have actually accumulated.
+            cfg.max_dt = cfg.max_dt.min(budget);
+            cfg.dt = cfg.dt.min(budget);
+            let used = self.step_once_with(&cfg);
+            if !used.is_finite() || used <= 0.0 {
+                break;
+            }
+            // Keep any overrun as a negative budget: a model that insists on a
+            // minimum step waits on the next frames instead of speeding up.
+            self.accumulator -= used;
             guard += 1;
             if !self.running {
-                // The solver failed (or the user paused); do not spin on the
-                // same accumulator with a step that cannot advance.
                 break;
             }
         }
@@ -540,7 +651,6 @@ impl Simulation {
             .map(|i| self.sweep2_y_min + (self.sweep2_y_max - self.sweep2_y_min) * i as f64 / (n - 1) as f64)
             .collect();
         let base = self.spec.params.clone();
-        let solver = self.spec.solver;
         let duration = self.sweep2_duration.clamp(0.001, 30.0);
         let metric = if self.sweep2_metric.is_empty() {
             "energy".to_string()
@@ -548,41 +658,23 @@ impl Simulation {
             self.sweep2_metric.clone()
         };
         let mut values = Vec::with_capacity(n * n);
+        let mut failed = 0u32;
         for y in &ys {
             for x in &xs {
                 let mut p = base.clone();
                 p.set(&self.sweep2_x, *x);
                 p.set(&self.sweep2_y, *y);
-                let model = self.make_model();
-                let mut state = model.initial(&p);
-                let mut time = 0.0;
-                let mut steps = 0u32;
-                let mut solver_state = sim::SolverState::default();
-                while time < duration && steps < 200_000 {
-                    let h = match model.step(time, &mut state, &p, &solver, &mut solver_state) {
-                        Ok(report) => report.h,
-                        Err(_) => break,
-                    };
-                    if !h.is_finite() || h <= 0.0 {
-                        break;
+                let value = match self
+                    .simulate(&p, duration)
+                    .and_then(|outcome| Self::metric_value(&outcome.obs, &metric))
+                {
+                    Ok(value) => value,
+                    Err(_) => {
+                        failed += 1;
+                        f64::NAN
                     }
-                    time += h;
-                    steps += 1;
-                }
-                let mut obs = model.observables(time, &state, &p);
-                let names = model.state_labels();
-                for (i, value) in state.iter().enumerate() {
-                    let name = names.get(i).map(|s| s.as_str()).unwrap_or("state");
-                    if !obs.values.contains_key(name) {
-                        obs.set(name, *value);
-                    }
-                }
-                let v = if metric == "energy" {
-                    obs.energy.unwrap_or(f64::NAN)
-                } else {
-                    obs.values.get(&metric).copied().unwrap_or(f64::NAN)
                 };
-                values.push(v);
+                values.push(value);
             }
         }
         self.sweep2_map = Some(SweepMap {
@@ -592,41 +684,107 @@ impl Simulation {
             ys,
             values,
             metric,
+            failed,
         });
-        self.status = format!("2D sweep complete ({n}×{n})");
+        self.status = if failed > 0 {
+            format!("2D sweep complete ({n}×{n}, {failed} failed)")
+        } else {
+            format!("2D sweep complete ({n}×{n})")
+        };
     }
 
-    fn evaluate_point(&self, key: &str, value: f64, duration: f64, metric: &str) -> f64 {
-        let mut p = self.spec.params.clone();
-        p.set(key, value);
+    /// Run a trajectory to exactly `duration` (within a small tolerance).
+    ///
+    /// A solver error, a non-finite state or a trajectory that stops early is
+    /// an error, never a partial result.
+    fn simulate(&self, params: &sim::Params, duration: f64) -> Result<SimOutcome, EvalError> {
         let model = self.make_model();
-        let mut state = model.initial(&p);
+        let mut state = model.initial(params);
+        if !state.iter().all(|v| v.is_finite()) {
+            return Err(EvalError::NonFinite);
+        }
+        let epsilon = 1e-6 * duration.abs().max(1.0);
         let mut time = 0.0;
         let mut steps = 0u32;
         let mut solver_state = sim::SolverState::default();
-        while time < duration && steps < 200_000 {
-            let h = match model.step(time, &mut state, &p, &self.spec.solver, &mut solver_state) {
-                Ok(report) => report.h,
-                Err(_) => break,
-            };
-            if !h.is_finite() || h <= 0.0 {
+        while time < duration - epsilon && steps < 200_000 {
+            let remaining = duration - time;
+            if remaining < self.spec.solver.min_dt {
                 break;
             }
-            time += h;
+            let mut cfg = self.spec.solver;
+            cfg.max_dt = cfg.max_dt.min(remaining);
+            cfg.dt = cfg.dt.min(remaining);
+            let report = model
+                .step(time, &mut state, params, &cfg, &mut solver_state)
+                .map_err(|err| EvalError::Solver(err.to_string()))?;
+            if !report.h.is_finite() || report.h <= 0.0 {
+                return Err(EvalError::Solver("solver returned an invalid step".into()));
+            }
+            time += report.h;
             steps += 1;
-        }
-        let mut obs = model.observables(time, &state, &p);
-        let names = model.state_labels();
-        for (i, v) in state.iter().enumerate() {
-            let name = names.get(i).map(|s| s.as_str()).unwrap_or("state");
-            if !obs.values.contains_key(name) {
-                obs.set(name, *v);
+            if !state.iter().all(|v| v.is_finite()) {
+                return Err(EvalError::NonFinite);
             }
         }
-        if metric == "energy" {
-            obs.energy.unwrap_or(f64::NAN)
+        if (time - duration).abs() > epsilon {
+            return Err(if steps >= 200_000 {
+                EvalError::StepLimit { time, duration }
+            } else {
+                EvalError::Incomplete { time, duration }
+            });
+        }
+        let mut obs = model.observables(time, &state, params);
+        let names = model.state_labels();
+        for (i, value) in state.iter().enumerate() {
+            let name = names.get(i).map(|s| s.as_str()).unwrap_or("state");
+            if !obs.values.contains_key(name) {
+                obs.set(name, *value);
+            }
+        }
+        Ok(SimOutcome { obs })
+    }
+
+    fn metric_value(obs: &Observables, metric: &str) -> Result<f64, EvalError> {
+        let value = if metric == "energy" {
+            obs.energy
         } else {
-            obs.values.get(metric).copied().unwrap_or(f64::NAN)
+            obs.values.get(metric).copied()
+        };
+        match value {
+            Some(value) if value.is_finite() => Ok(value),
+            Some(_) => Err(EvalError::NonFinite),
+            None => Err(EvalError::MissingMetric(metric.to_string())),
+        }
+    }
+
+    fn evaluate_point(
+        &self,
+        key: &str,
+        value: f64,
+        duration: f64,
+        metric: &str,
+    ) -> Result<f64, EvalError> {
+        let mut p = self.spec.params.clone();
+        p.set(key, value);
+        let outcome = self.simulate(&p, duration)?;
+        Self::metric_value(&outcome.obs, metric)
+    }
+
+    fn evaluate_or_report(
+        &mut self,
+        key: &str,
+        value: f64,
+        duration: f64,
+        metric: &str,
+        context: &str,
+    ) -> Option<f64> {
+        match self.evaluate_point(key, value, duration, metric) {
+            Ok(value) => Some(value),
+            Err(err) => {
+                self.status = format!("{context} failed: {err}");
+                None
+            }
         }
     }
 
@@ -640,13 +798,24 @@ impl Simulation {
             self.opt_metric.clone()
         };
         let duration = self.opt_duration.clamp(0.001, 30.0);
+        let key = self.opt_param.clone();
         let mut lo = self.opt_min;
         let mut hi = self.opt_max;
         let phi = 0.618_033_988_749_895;
         let mut c = hi - phi * (hi - lo);
         let mut d = lo + phi * (hi - lo);
-        let mut fc = self.evaluate_point(&self.opt_param, c, duration, &metric);
-        let mut fd = self.evaluate_point(&self.opt_param, d, duration, &metric);
+        let Some(mut fc) =
+            self.evaluate_or_report(&key, c, duration, &metric, "Optimization")
+        else {
+            self.opt_result = None;
+            return;
+        };
+        let Some(mut fd) =
+            self.evaluate_or_report(&key, d, duration, &metric, "Optimization")
+        else {
+            self.opt_result = None;
+            return;
+        };
         let better = |a: f64, b: f64, maximize: bool| {
             if maximize {
                 a > b
@@ -660,13 +829,25 @@ impl Simulation {
                 d = c;
                 fd = fc;
                 c = hi - phi * (hi - lo);
-                fc = self.evaluate_point(&self.opt_param, c, duration, &metric);
+                let Some(value) =
+                    self.evaluate_or_report(&key, c, duration, &metric, "Optimization")
+                else {
+                    self.opt_result = None;
+                    return;
+                };
+                fc = value;
             } else {
                 lo = c;
                 c = d;
                 fc = fd;
                 d = lo + phi * (hi - lo);
-                fd = self.evaluate_point(&self.opt_param, d, duration, &metric);
+                let Some(value) =
+                    self.evaluate_or_report(&key, d, duration, &metric, "Optimization")
+                else {
+                    self.opt_result = None;
+                    return;
+                };
+                fd = value;
             }
         }
         let (x, f) = if better(fc, fd, self.opt_maximize) {
@@ -676,6 +857,18 @@ impl Simulation {
         };
         self.opt_result = Some((x, f));
         self.status = format!("Optimized {} = {x:.6}", self.opt_param);
+    }
+
+    fn fit_objective(
+        &mut self,
+        value: f64,
+        duration: f64,
+        target: f64,
+        metric: &str,
+    ) -> Option<f64> {
+        let key = self.fit_param.clone();
+        self.evaluate_or_report(&key, value, duration, metric, "Fitting")
+            .map(|measured| (measured - target).powi(2))
     }
 
     pub fn run_fit(&mut self) {
@@ -694,29 +887,35 @@ impl Simulation {
         let phi = 0.618_033_988_749_895;
         let mut c = hi - phi * (hi - lo);
         let mut d = lo + phi * (hi - lo);
-        let obj = |v: f64| {
-            let m = self.evaluate_point(&self.fit_param, v, duration, &metric);
-            if m.is_finite() {
-                (m - target).powi(2)
-            } else {
-                f64::INFINITY
-            }
+        let Some(mut fc) = self.fit_objective(c, duration, target, &metric) else {
+            self.fit_result = None;
+            return;
         };
-        let mut fc = obj(c);
-        let mut fd = obj(d);
+        let Some(mut fd) = self.fit_objective(d, duration, target, &metric) else {
+            self.fit_result = None;
+            return;
+        };
         for _ in 0..24 {
             if fc < fd {
                 hi = d;
                 d = c;
                 fd = fc;
                 c = hi - phi * (hi - lo);
-                fc = obj(c);
+                let Some(value) = self.fit_objective(c, duration, target, &metric) else {
+                    self.fit_result = None;
+                    return;
+                };
+                fc = value;
             } else {
                 lo = c;
                 c = d;
                 fc = fd;
                 d = lo + phi * (hi - lo);
-                fd = obj(d);
+                let Some(value) = self.fit_objective(d, duration, target, &metric) else {
+                    self.fit_result = None;
+                    return;
+                };
+                fd = value;
             }
         }
         let (x, f) = if fc < fd { (c, fc) } else { (d, fd) };
@@ -738,14 +937,19 @@ impl Simulation {
         let n = self.unc_samples.clamp(2, 500);
         let mut rng = sim::Rng::new(self.spec.seed ^ 0x9e37_79b9);
         let mut values = Vec::new();
+        let mut failed = 0u32;
         for _ in 0..n {
             let value = center + self.unc_sigma * rng.normal();
-            let v = self.evaluate_point(&self.unc_param, value, duration, &metric);
-            if v.is_finite() {
-                values.push(v);
+            match self.evaluate_point(&self.unc_param, value, duration, &metric) {
+                Ok(metric) if metric.is_finite() => values.push(metric),
+                _ => failed += 1,
             }
         }
+        self.unc_samples_ok = values.len() as u32;
+        self.unc_samples_failed = failed;
         if values.is_empty() {
+            self.unc_result = None;
+            self.status = format!("Monte Carlo: all {n} samples failed");
             return;
         }
         let mean = values.iter().sum::<f64>() / values.len() as f64;
@@ -755,7 +959,10 @@ impl Simulation {
         let min = values.iter().copied().fold(f64::INFINITY, f64::min);
         let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         self.unc_result = Some((mean, std, min, max));
-        self.status = format!("Monte Carlo: {} samples", values.len());
+        self.status = format!(
+            "Monte Carlo: {} ok, {} failed",
+            self.unc_samples_ok, self.unc_samples_failed
+        );
     }
 
     fn make_model(&self) -> Box<dyn Model> {
@@ -776,50 +983,38 @@ impl Simulation {
         }
         let metric = self.sweep_metric.clone();
         let base = self.spec.params.clone();
-        let solver = self.spec.solver;
         let steps = self.sweep_steps.clamp(1, 200);
         let duration = self.sweep_duration.clamp(0.001, 60.0);
         let min = self.sweep_min;
         let max = self.sweep_max;
         let mut results = Vec::new();
+        let mut failed = 0u32;
         for i in 0..=steps {
             let t = i as f64 / steps as f64;
             let value = min + (max - min) * t;
             let mut p = base.clone();
             p.set(&key, value);
-            let model = self.make_model();
-            let mut y = model.initial(&p);
-            let mut time = 0.0;
-            let mut n = 0u32;
-            let mut solver_state = sim::SolverState::default();
-            while time < duration && n < 200_000 {
-                let h = match model.step(time, &mut y, &p, &solver, &mut solver_state) {
-                    Ok(report) => report.h,
-                    Err(_) => break,
-                };
-                if !h.is_finite() || h <= 0.0 {
-                    break;
+            let result = match self
+                .simulate(&p, duration)
+                .and_then(|outcome| Self::metric_value(&outcome.obs, &metric))
+            {
+                Ok(result) => result,
+                Err(_) => {
+                    failed += 1;
+                    f64::NAN
                 }
-                time += h;
-                n += 1;
-            }
-            let mut obs = model.observables(time, &y, &p);
-            let names = model.info().state_names;
-            for (j, state) in y.iter().enumerate() {
-                let name = names.get(j).copied().unwrap_or("state");
-                if !obs.values.contains_key(name) {
-                    obs.set(name, *state);
-                }
-            }
-            let result = if metric == "energy" {
-                obs.energy.unwrap_or(f64::NAN)
-            } else {
-                obs.values.get(&metric).copied().unwrap_or(f64::NAN)
             };
             results.push((value, result));
         }
         self.sweep_results = results;
-        self.status = format!("Swept {key} over {} points", steps + 1);
+        self.status = if failed > 0 {
+            format!(
+                "Swept {key} over {} points ({failed} failed)",
+                steps + 1
+            )
+        } else {
+            format!("Swept {key} over {} points", steps + 1)
+        };
     }
 
     fn push_trail(&mut self) {
@@ -1531,6 +1726,16 @@ fn controls(ui: &mut egui::Ui, sim: &mut Simulation) {
             ui.monospace(format!("mean {mean:.6e}  σ {std:.6e}"));
             ui.monospace(format!("range [{min:.4e}, {max:.4e}]"));
         }
+        if sim.unc_samples_failed > 0 {
+            ui.colored_label(
+                Color32::from_rgb(180, 50, 45),
+                format!(
+                    "{} of {} samples failed",
+                    sim.unc_samples_failed,
+                    sim.unc_samples_ok + sim.unc_samples_failed
+                ),
+            );
+        }
     });
 
     ui.collapsing("Parameter fitting", |ui| {
@@ -1871,6 +2076,12 @@ fn plots(ui: &mut egui::Ui, sim: &mut Simulation) {
     );
     if let Some(map) = &sim.sweep2_map {
         ui.add_space(6.0);
+        if map.failed > 0 {
+            ui.colored_label(
+                Color32::from_rgb(180, 50, 45),
+                format!("{} grid points failed", map.failed),
+            );
+        }
         draw_sweep_map(ui, map);
     }
 }
@@ -2065,6 +2276,182 @@ fn color([r, g, b]: [u8; 3]) -> Color32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct SlowStep;
+    impl Model for SlowStep {
+        fn info(&self) -> ModelInfo {
+            ModelInfo {
+                id: "test.slow_step",
+                name: "Slow step",
+                category: "test",
+                description: "",
+                state_names: &["x"],
+                params: &[],
+            }
+        }
+        fn initial(&self, _p: &sim::Params) -> Vec<f64> {
+            vec![1.0]
+        }
+        fn derivative(&self, _t: f64, _y: &[f64], _p: &sim::Params, dy: &mut [f64]) {
+            dy.fill(0.0);
+        }
+        fn step(
+            &self,
+            _t: f64,
+            _y: &mut [f64],
+            _p: &sim::Params,
+            cfg: &sim::SolverConfig,
+            _state: &mut sim::SolverState,
+        ) -> Result<sim::StepReport, sim::StepError> {
+            let h = cfg.clamped_dt().min(0.002);
+            Ok(sim::StepReport::fixed(h))
+        }
+    }
+
+    struct Harmonic;
+    impl Model for Harmonic {
+        fn info(&self) -> ModelInfo {
+            ModelInfo {
+                id: "test.harmonic_sim",
+                name: "Harmonic",
+                category: "test",
+                description: "",
+                state_names: &["x", "v"],
+                params: &[],
+            }
+        }
+        fn initial(&self, _p: &sim::Params) -> Vec<f64> {
+            vec![1.0, 0.0]
+        }
+        fn derivative(&self, _t: f64, y: &[f64], _p: &sim::Params, dy: &mut [f64]) {
+            dy[0] = y[1];
+            dy[1] = -y[0];
+        }
+    }
+
+    #[test]
+    fn wall_clock_advances_by_accumulated_time_when_steps_are_small() {
+        let mut sim = Simulation::default();
+        sim.model = Box::new(SlowStep);
+        sim.spec.solver = sim::SolverConfig {
+            kind: sim::SolverKind::Rk4,
+            dt: 0.01,
+            ..Default::default()
+        };
+        sim.reset();
+        sim.running = true;
+        sim.advance(1.0 / 60.0);
+        // 0.0167 s of budget at 0.002 s per accepted step, then a final
+        // remainder step that consumes the exact budget.
+        assert!(sim.time > 0.014, "time {}", sim.time);
+        assert!((sim.time - 1.0 / 60.0).abs() < 1e-9, "time {}", sim.time);
+        assert_eq!(sim.steps, 9);
+    }
+
+    #[test]
+    fn wall_clock_caps_adaptive_steps_to_the_remaining_budget() {
+        let mut sim = Simulation::default();
+        sim.model = Box::new(Harmonic);
+        sim.spec.solver = sim::SolverConfig {
+            kind: sim::SolverKind::Rk45,
+            dt: 0.001,
+            rtol: 1e-6,
+            atol: 1e-9,
+            max_dt: 0.1,
+            ..Default::default()
+        };
+        sim.reset();
+        sim.running = true;
+        sim.advance(0.16);
+        assert!(sim.time <= 0.16 + 1e-6, "overshoot {}", sim.time);
+        assert!(sim.time >= 0.16 - 1e-6, "undershoot {}", sim.time);
+        // Adaptive growth means far fewer than 160 fixed 0.001 s steps.
+        assert!(sim.steps < 100, "steps {}", sim.steps);
+    }
+
+    #[test]
+    fn wall_clock_tracks_real_time_over_a_long_run() {
+        let mut sim = Simulation::default();
+        sim.model = Box::new(Harmonic);
+        sim.spec.solver = sim::SolverConfig {
+            kind: sim::SolverKind::Rk4,
+            dt: 0.01,
+            ..Default::default()
+        };
+        sim.reset();
+        sim.running = true;
+        for _ in 0..600 {
+            sim.advance(1.0 / 60.0);
+        }
+        assert!((sim.time - 10.0).abs() < 0.05, "time {}", sim.time);
+    }
+
+    #[test]
+    fn failed_evaluations_invalidate_analysis_results() {
+        let mut sim = Simulation::default();
+        // An inverted step range makes every solver/model step fail.
+        sim.spec.solver = sim::SolverConfig {
+            kind: sim::SolverKind::Rk4,
+            dt: 0.01,
+            min_dt: 1.0,
+            max_dt: 0.1,
+            ..Default::default()
+        };
+
+        sim.sweep_param = "speed".into();
+        sim.sweep_metric = "energy".into();
+        sim.sweep_steps = 2;
+        sim.sweep_duration = 0.1;
+        sim.run_sweep();
+        assert_eq!(sim.sweep_results.len(), 3);
+        assert!(sim.sweep_results.iter().all(|(_, v)| v.is_nan()));
+        assert!(sim.status.contains("failed"), "{}", sim.status);
+
+        sim.opt_param = "speed".into();
+        sim.opt_metric = "energy".into();
+        sim.opt_duration = 0.1;
+        sim.opt_min = 0.0;
+        sim.opt_max = 1.0;
+        sim.run_optimize();
+        assert!(sim.opt_result.is_none());
+        assert!(sim.status.contains("failed"), "{}", sim.status);
+
+        sim.fit_param = "speed".into();
+        sim.fit_metric = "energy".into();
+        sim.fit_duration = 0.1;
+        sim.fit_min = 0.0;
+        sim.fit_max = 1.0;
+        sim.run_fit();
+        assert!(sim.fit_result.is_none());
+        assert!(sim.status.contains("failed"), "{}", sim.status);
+
+        sim.unc_param = "speed".into();
+        sim.unc_metric = "energy".into();
+        sim.unc_duration = 0.1;
+        sim.unc_samples = 4;
+        sim.run_uncertainty();
+        assert!(sim.unc_result.is_none());
+        assert_eq!(sim.unc_samples_ok, 0);
+        assert_eq!(sim.unc_samples_failed, 4);
+        assert!(sim.status.contains("failed"), "{}", sim.status);
+    }
+
+    #[test]
+    fn step_limit_is_an_error_not_a_partial_trajectory() {
+        let mut sim = Simulation::default();
+        sim.spec.solver = sim::SolverConfig {
+            kind: sim::SolverKind::Rk4,
+            dt: 1e-9,
+            min_dt: 1e-9,
+            max_dt: 1e-9,
+            ..Default::default()
+        };
+        let params = sim.spec.params.clone();
+        match sim.simulate(&params, 1.0) {
+            Err(EvalError::StepLimit { .. }) => {}
+            other => panic!("expected step-limit error, got {other:?}"),
+        }
+    }
 
     #[test]
     fn sweep_collects_finite_metrics() {

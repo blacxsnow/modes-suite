@@ -44,7 +44,8 @@ Modes is the native Rust + wgpu desktop app in `crates/app`.
 | 2D points from tables | ✓ |
 | Sliders / parameters | ✓ `a b c d k m n p` |
 | Slider animation (play/pause) | ✓ ping-pong between bounds |
-| Undefined-parameter prompt | ✓ |
+| Automatic parameter sliders | ✓ shown when an expression uses a parameter |
+| Greek parameter aliases | ✓ `\sigma`, `\alpha`, … map to free sliders |
 | Per-expression domain restrictions | ✓ `\{ … \}` on surfaces and 2D curves |
 | Grid + subgrid | ✓ |
 | Translucent XY plane | ✓ |

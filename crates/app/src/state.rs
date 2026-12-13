@@ -434,10 +434,6 @@ pub struct State {
     #[serde(skip)]
     pub used_params: [bool; 8],
     #[serde(skip)]
-    pub defined_mask: [bool; 8],
-    #[serde(skip)]
-    pub dismissed_params: [bool; 8],
-    #[serde(skip)]
     pub scene_ids: Vec<u64>,
     /// Spatial dimensions referenced by any visible expression (x,y,z,w,q,r).
     #[serde(skip)]
@@ -461,8 +457,6 @@ impl Default for State {
             view2d: View2D::default(),
             next_id: 1,
             used_params: [false; 8],
-            defined_mask: [false; 8],
-            dismissed_params: [false; 8],
             scene_ids: Vec::new(),
             used_slices: [false; math::MAX_VARS],
             has_parametric4: false,
@@ -637,10 +631,37 @@ impl State {
         out
     }
 
+    /// Greek-symbol-to-parameter aliases for the current scene.
+    ///
+    /// Derived from the items on demand; assignment is deterministic for a
+    /// given set of expression sources.
+    pub fn greek_aliases(&self) -> std::collections::BTreeMap<&'static str, char> {
+        let mut sources: Vec<String> = Vec::new();
+        self.for_each_expr(|e| sources.push(e.source.clone()));
+        let refs: Vec<&str> = sources.iter().map(String::as_str).collect();
+        crate::greek::assign(&refs, &PARAM_KEYS)
+    }
+
+    /// Rewrite Greek symbols to their assigned parameter letters before
+    /// compilation. The displayed source keeps the original symbols; the
+    /// typeset preview renders them directly.
+    pub fn source_for_compile(&self, source: &str) -> String {
+        let aliases = self.greek_aliases();
+        crate::greek::substitute(source, &aliases)
+    }
+
+    /// Label for a parameter slider: the Greek symbol when that slot is an
+    /// alias, otherwise the Latin letter.
+    pub fn param_label(&self, i: usize) -> String {
+        let aliases = self.greek_aliases();
+        crate::greek::symbol_for_slot(&aliases, PARAM_KEYS[i])
+            .map(|symbol| symbol.to_string())
+            .unwrap_or_else(|| PARAM_KEYS[i].to_string())
+    }
+
     pub fn compile_scene(&mut self) -> CompiledScene {
         let mut out = CompiledScene::default();
         self.used_params = [false; 8];
-        self.defined_mask = [false; 8];
         self.scene_ids = Vec::new();
         self.used_slices = [false; math::MAX_VARS];
         self.has_parametric4 = false;
@@ -650,7 +671,8 @@ impl State {
             if e.source.trim().is_empty() || !e.visible {
                 continue;
             }
-            let (main, restriction) = math::split_restriction(&e.source);
+            let source = self.source_for_compile(&e.source);
+            let (main, restriction) = math::split_restriction(&source);
             let main = main.trim().to_string();
             if main.is_empty() {
                 continue;
@@ -695,7 +717,7 @@ impl State {
                     }
                 }
             }
-            match classify_source(&e.source) {
+            match classify_source(&source) {
                 ExprKind::Vector => match math::compile_vector(&main) {
                     Ok(f) => {
                         out.uses_time |= f.x.uses[math::TIME_SLOT]
@@ -797,7 +819,6 @@ impl State {
                         if let Some((ch, _)) = c.param {
                             if let Some(i) = PARAM_KEYS.iter().position(|k| *k == ch) {
                                 self.used_params[i] = true;
-                                self.defined_mask[i] = true;
                             }
                         }
                         merge_slices(&mut self.used_slices, &c.uses);
@@ -823,7 +844,8 @@ impl State {
     pub fn defined_params(&self) -> [Option<f64>; 8] {
         let mut out = [None; 8];
         self.for_each_expr(|e| {
-            if let Ok(c) = math::compile(&e.source) {
+            let source = self.source_for_compile(&e.source);
+            if let Ok(c) = math::compile(&source) {
                 if let Some((ch, v)) = c.param {
                     if let Some(i) = PARAM_KEYS.iter().position(|k| *k == ch) {
                         out[i] = Some(v);
@@ -999,8 +1021,6 @@ pub fn parse_state(text: &str) -> Option<State> {
     }
     s.next_id = s.next_id.max(max_id(&s.items) + 1).max(1);
     s.used_params = [false; 8];
-    s.defined_mask = [false; 8];
-    s.dismissed_params = [false; 8];
     s.scene_ids = Vec::new();
     s.used_slices = [false; math::MAX_VARS];
     s.has_parametric4 = false;
@@ -1076,6 +1096,32 @@ mod tests {
             Item::Expr(e) => assert!(!e.visible),
             _ => panic!("expected expr"),
         }
+    }
+
+    #[test]
+    fn greek_sigma_maps_to_a_parameter_and_compiles() {
+        let mut s = State::default();
+        s.items.clear();
+        s.add_expr_with(r"y = \exp(-x^2/(2\sigma^2))", [200, 60, 60]);
+        let scene = s.compile_scene();
+        assert!(scene.errors.is_empty(), "{:?}", scene.errors);
+        let aliases = s.greek_aliases();
+        assert_eq!(aliases.get("sigma"), Some(&'a'));
+        assert_eq!(s.param_label(0), "σ");
+        assert!(s.used_params[0]);
+        assert_eq!(s.source_for_compile(r"\sigma"), "a");
+    }
+
+    #[test]
+    fn display_math_formula_with_sigma_compiles() {
+        let mut s = State::default();
+        s.items.clear();
+        let source = "\\[\nY(x) =\n\\exp\\left(-\n\\frac{x^{2}}{2\\sigma^{2}}\\right)\n\\]";
+        s.add_expr_with(source, [200, 60, 60]);
+        let scene = s.compile_scene();
+        assert!(scene.errors.is_empty(), "{:?}", scene.errors);
+        assert_eq!(s.param_label(0), "σ");
+        assert!(s.used_params[0]);
     }
 
     #[test]

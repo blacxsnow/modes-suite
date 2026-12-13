@@ -222,6 +222,7 @@ pub fn normalize(input: &str) -> String {
         ("·", "*"),
         ("÷", "/"),
         ("π", "pi"),
+        ("τ", "t"),
         ("∞", "inf"),
         ("√", "sqrt"),
         ("≤", "<="),
@@ -240,6 +241,11 @@ pub fn normalize(input: &str) -> String {
     for cmd in ["\\cdot", "\\times", "\\ast"] {
         s = s.replace(cmd, "*");
     }
+    // Display/inline math delimiters are not grouping brackets in the
+    // expression grammar; strip them rather than turning them into '( ... )'.
+    for cmd in ["\\[", "\\]", "\\(", "\\)"] {
+        s = s.replace(cmd, "");
+    }
     s = s.replace("\\div", "/");
     s = s.replace("\\pi", "pi");
     s = s.replace("\\infty", "inf");
@@ -250,7 +256,55 @@ pub fn normalize(input: &str) -> String {
     s = s.replace('{', "(").replace('}', ")");
     // Subscripts are dropped (x_1 -> x1 is not supported; use distinct names).
     s = s.replace('_', "");
-    s
+    rewrite_axis_function_lhs(&s)
+}
+
+/// Treat `Y(x) = ...`, `Z(x,y) = ...` as definitions of the corresponding
+/// axis rather than as the product `y * (x) = ...`.
+///
+/// Only a single axis letter followed by a comma-separated list of axis
+/// variables is rewritten, so ordinary products such as `x(y+1)` are left
+/// untouched.
+fn rewrite_axis_function_lhs(s: &str) -> String {
+    let Some(eq) = s.find('=') else {
+        return s.to_string();
+    };
+    let lhs = s[..eq].trim();
+    let rhs = s[eq + 1..].trim_start();
+    let mut chars = lhs.chars();
+    let Some(name) = chars.next() else {
+        return s.to_string();
+    };
+    let Some(axis) = is_var_letter(name).filter(|v| v.is_spatial()) else {
+        return s.to_string();
+    };
+    let rest = chars.as_str().trim_start();
+    if !rest.starts_with('(') {
+        return s.to_string();
+    }
+    let Some(close) = matching_paren(rest, 0) else {
+        return s.to_string();
+    };
+    if !rest[close + 1..].trim().is_empty() {
+        return s.to_string();
+    }
+    let args = split_top_bytes(&rest[1..close], ",");
+    if args.is_empty()
+        || !args.iter().all(|arg| {
+            let arg = arg.trim();
+            let mut it = arg.chars();
+            matches!(
+                (it.next(), it.next()),
+                (Some(c), None)
+                    if is_var_letter(c)
+                        .map(|v| v.is_spatial())
+                        .unwrap_or(false)
+            )
+        })
+    {
+        return s.to_string();
+    }
+    format!("{} = {}", axis.name(), rhs)
 }
 
 /// Normalise LaTeX-like input, rejecting malformed commands and braces.
@@ -267,7 +321,7 @@ fn validate_tex(input: &str) -> Result<(), String> {
         "left", "right", "big", "Big", "bigg", "Bigg", "quad", "qquad", "displaystyle",
         "textstyle", "limits", "cdot", "times", "ast", "div", "pi", "infty", "frac", "dfrac",
         "tfrac", "sqrt", "operatorname", "sin", "cos", "tan", "asin", "acos", "atan", "sinh",
-        "cosh", "tanh", "ln", "log", "exp", "abs", "min", "max",
+        "cosh", "tanh", "ln", "log", "exp", "abs", "min", "max", "tau",
     ];
     let chars: Vec<char> = input.chars().collect();
     let mut i = 0usize;
@@ -402,6 +456,7 @@ fn expand_tex(s: &str) -> String {
                     out.push_str(&name);
                 }
                 "pi" => out.push_str("pi"),
+                "tau" => out.push_str("t"),
                 "infty" => out.push_str("inf"),
                 "_" | "" => {
                     let _ = start;
@@ -1103,6 +1158,33 @@ mod tests {
         assert!((v - 1.5).abs() < 1e-12);
         let c = compile(r"z=\sqrt{9}").unwrap();
         assert!((eval_at(&c, 0.0, 0.0, 0.0, 0.0, &[0.0; 8]) - 3.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn rewrites_axis_function_lhs() {
+        let c = compile("Y(x) = exp(-x^2)").unwrap();
+        assert_eq!(c.kind, SurfaceKind::ExplicitY);
+        let curve = compile_2d("Y(x) = exp(-x^2)").unwrap();
+        assert_eq!(curve.kind, CurveKind::ExplicitY);
+        let x: f64 = 2.0;
+        let y = (-x * x).exp();
+        assert!(eval_at(&c, x, y, 0.0, 0.0, &[0.0; 8]).abs() < 1e-12);
+
+        let c = compile("Z(x,y) = x^2 + y^2").unwrap();
+        assert_eq!(c.kind, SurfaceKind::ExplicitZ);
+        assert!((eval_at(&c, 3.0, 4.0, 25.0, 0.0, &[0.0; 8]) - 25.0).abs() < 1e-12);
+
+        // A product that merely starts with an axis letter is not a definition.
+        let c = compile("x(y+1) = 5").unwrap();
+        assert_eq!(c.kind, SurfaceKind::Implicit);
+    }
+
+    #[test]
+    fn strips_display_math_delimiters() {
+        let c = compile(r"\[ z = x \]").unwrap();
+        assert!((eval_at(&c, 2.0, 0.0, 0.0, 0.0, &[0.0; 8]) - 2.0).abs() < 1e-12);
+        let c = compile(r"y = \(x^2\)").unwrap();
+        assert_eq!(c.kind, SurfaceKind::ExplicitY);
     }
 
     #[test]

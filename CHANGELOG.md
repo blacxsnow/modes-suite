@@ -19,6 +19,31 @@
   against a manufactured solution with an O(h²) convergence test.
 - The parser requires closing delimiters, supports `sin^2(x)`, and the checked
   normaliser rejects unknown LaTeX commands and unclosed brace groups.
+- The expression editor highlights matching brackets and marks unmatched or
+  mismatched delimiters in red.
+- Greek symbols such as `\sigma` are assigned to free parameter slots, shown
+  with their symbol in the parameter panel; display/inline math delimiters are
+  stripped before parsing.
+- `Y(x) = …` and `Z(x,y) = …` are recognized as axis function definitions
+  instead of being parsed as products.
+- Removed the obsolete “Add a slider” prompt: sliders are automatic and the
+  prompt asked for controls that were already on screen.
+- Wall-clock simulation pacing now uses the actual accepted step, caps adaptive
+  and model-limited steps to the accumulated budget, and keeps long runs in
+  sync with real time.
+- All integrators validate initial states, derivative evaluations, intermediate
+  states and final states; invalid values are rejected without committing the
+  step. Solver configurations are validated centrally.
+- Parameter sweeps, optimization, fitting and Monte Carlo runs treat solver
+  errors, non-finite values, early stops and the step limit as invalid results;
+  failed evaluations are counted and reported instead of entering the result
+  as plausible numbers.
+- The fluid projection reports a convergence failure when its sweep cap is
+  reached, uses a consistent staggered face/cell discretization, and tests
+  arbitrary asymmetric fields.
+- FEM Poisson results are cached by mesh/source, sparse CSR matrices validate
+  their storage, and the GPU N-body backend supports asynchronous readback.
+
 - The GPU N-body kernel batches all substeps into one submission and drops the
   unused uniform field.
 - Idle pacing and GPU adapter/present-mode helpers moved out of `main.rs` into

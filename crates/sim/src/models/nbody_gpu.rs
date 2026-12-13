@@ -73,6 +73,12 @@ impl Model for NBodyGpuModel {
         cfg: &SolverConfig,
         _state: &mut SolverState,
     ) -> Result<StepReport, StepError> {
+        cfg.validate()?;
+        if !y.iter().all(|v| v.is_finite()) {
+            return Err(StepError::NonFinite {
+                h: cfg.clamped_dt(),
+            });
+        }
         let dt = cfg.clamped_dt();
         let g = p.get_or("G", 1.0);
         let soft = p.get_or("softening", 0.012).powi(2);
@@ -98,6 +104,9 @@ impl Model for NBodyGpuModel {
             y[i * 4 + 3] = vy;
             y[i * 4] = xi + vx * dt;
             y[i * 4 + 1] = yi + vy * dt;
+        }
+        if !y.iter().all(|v| v.is_finite()) {
+            return Err(StepError::NonFinite { h: dt });
         }
         Ok(StepReport::fixed(dt))
     }

@@ -85,6 +85,12 @@ impl Model for Heat3D {
         cfg: &SolverConfig,
         _state: &mut SolverState,
     ) -> Result<StepReport, StepError> {
+        cfg.validate()?;
+        if !y.iter().all(|v| v.is_finite()) {
+            return Err(StepError::NonFinite {
+                h: cfg.clamped_dt(),
+            });
+        }
         let target = cfg.clamped_dt();
         let limit = self.max_stable_dt(p).unwrap_or(target);
         if !limit.is_finite() || limit <= 0.0 {
@@ -102,6 +108,9 @@ impl Model for Heat3D {
         let mut local = SolverState::default();
         for _ in 0..substeps {
             crate::solver::step(self, _t, y, p, &sub_cfg, &mut local)?;
+        }
+        if !y.iter().all(|v| v.is_finite()) {
+            return Err(StepError::NonFinite { h: target });
         }
         Ok(StepReport::fixed(target))
     }

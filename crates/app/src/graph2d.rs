@@ -851,21 +851,22 @@ fn draw_curves(painter: &Painter, map: &Map, state: &State) {
         .iter()
         .filter(|e| e.visible && !e.source.trim().is_empty())
     {
+        let source = state.source_for_compile(&e.source);
         let alpha = (e.alpha.clamp(0.0, 1.0) * 255.0) as u8;
         let color = Color32::from_rgba_unmultiplied(e.color[0], e.color[1], e.color[2], alpha);
-        if let Some(ineq) = math::split_inequality(&e.source) {
+        if let Some(ineq) = math::split_inequality(&source) {
             draw_inequality(painter, map, &ineq, color, hidden, &params);
             continue;
         }
-        if math::classify_2d(&e.source).is_some() {
-            draw_curve_2d(painter, map, &e.source, color, e.u, hidden, &params);
+        if math::classify_2d(&source).is_some() {
+            draw_curve_2d(painter, map, &source, color, e.u, hidden, &params);
             continue;
         }
-        let (main, restriction) = math::split_restriction(&e.source);
+        let (main, restriction) = math::split_restriction(&source);
         let cond = restriction
             .as_deref()
             .and_then(|r| math::compile_condition(r).ok());
-        match classify_source(&e.source) {
+        match classify_source(&source) {
             ExprKind::Vector => {
                 draw_vector_arrows(painter, map, &main, color, hidden, &params, e.density, e.vscale);
                 continue;

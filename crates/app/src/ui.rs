@@ -3,7 +3,7 @@
 
 use crate::graph2d;
 use crate::inference::Inference;
-use crate::state::{classify_source, ExprKind, Item, Mode, State, PARAM_KEYS};
+use crate::state::{classify_source, ExprKind, Item, Mode, State};
 use gpu::Renderer;
 
 #[derive(Clone, Default)]
@@ -373,24 +373,6 @@ pub fn build(
                                 parameter_row(ui, state, i, actions);
                             }
                         }
-                        let mut prompt = 0..8;
-                        if let Some(i) = prompt.find(|i| {
-                            state.used_params[*i]
-                                && !state.defined_mask[*i]
-                                && !state.dismissed_params[*i]
-                        }) {
-                            ui.horizontal(|ui| {
-                                ui.label(format!("Add a slider for {}?", PARAM_KEYS[i]));
-                                if ui.small_button("Add").clicked() {
-                                    state.dismissed_params[i] = true;
-                                    actions.save = true;
-                                }
-                                if ui.small_button("Dismiss").clicked() {
-                                    state.dismissed_params[i] = true;
-                                    actions.save = true;
-                                }
-                            });
-                        }
                     }
 
                     slice_panel(ui, state, actions, mode);
@@ -596,6 +578,10 @@ pub fn build(
                 ui.weak("field = (-y, x, 0)                  vector field (density/scale under the row)");
                 ui.weak("2D: y = f(x), x = g(y), (x(t), y(t)), r = f(t)");
                 ui.weak("2D shading: y < x^2-2   or   x^2+y^2 < 9");
+                ui.weak("Y(x) = f(x)   or   Z(x,y) = f(x,y)      axis function definitions");
+                ui.weak("Greek symbols (\\sigma, \\alpha, …) get a free parameter slider automatically");
+                ui.weak("Display math \\[ … \\] and \\left( … \\right) are accepted");
+                ui.weak("Matching brackets highlight while editing; unmatched brackets turn red");
                 ui.weak("The box next to each expression sets its opacity.");
                 ui.weak("Fields grow in height when the text wraps (Shift+Enter for a newline).");
                 ui.add_space(6.0);
@@ -665,6 +651,64 @@ fn settings_panel(ui: &mut egui::Ui, accent: [u8; 3], add: impl FnOnce(&mut egui
     });
 }
 
+/// Paint matching-bracket and unmatched-bracket highlights over an already
+/// laid-out text editor.
+///
+/// The highlights are translucent and are painted after the text, so they act
+/// like a marker without changing the text layout or the editing behaviour.
+fn paint_brackets(
+    ui: &egui::Ui,
+    galley: &egui::Galley,
+    galley_pos: egui::Pos2,
+    clip: egui::Rect,
+    caret: Option<usize>,
+    source: &str,
+) {
+    let analysis = crate::brackets::analyze(source);
+    if analysis.matches.is_empty() {
+        return;
+    }
+    let dark = ui.visuals().dark_mode;
+    let match_color = if dark {
+        egui::Color32::from_rgba_unmultiplied(120, 130, 70, 90)
+    } else {
+        egui::Color32::from_rgba_unmultiplied(255, 214, 90, 95)
+    };
+    let error_color = if dark {
+        egui::Color32::from_rgba_unmultiplied(160, 60, 60, 120)
+    } else {
+        egui::Color32::from_rgba_unmultiplied(235, 90, 90, 95)
+    };
+
+    let mut marks: Vec<(usize, egui::Color32)> = Vec::new();
+    if let Some(caret) = caret {
+        if let Some(index) = crate::brackets::caret_bracket(source, caret) {
+            if let Some(Some(partner)) = analysis.matches.get(index) {
+                marks.push((index, match_color));
+                marks.push((*partner, match_color));
+            }
+        }
+    }
+    for &index in &analysis.unmatched {
+        marks.push((index, error_color));
+    }
+    if marks.is_empty() {
+        return;
+    }
+
+    let painter = ui.painter().with_clip_rect(clip);
+    for (index, color) in marks {
+        let start = galley.pos_from_cursor(egui::text::CCursor::new(index));
+        let end = galley.pos_from_cursor(egui::text::CCursor::new(index + 1));
+        let rect = start.union(end).translate(galley_pos.to_vec2());
+        painter.rect_filled(
+            rect.expand2(egui::vec2(1.0, 1.0)),
+            egui::CornerRadius::same(2),
+            color,
+        );
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_items(
     ui: &mut egui::Ui,
@@ -727,13 +771,21 @@ fn render_items(
                             });
                             *enter_nav = true;
                         }
-                        let resp = ui.add(
-                            egui::TextEdit::multiline(&mut e.source)
-                                .id(expr_field_id(e.id))
-                                .font(egui::TextStyle::Monospace)
-                                .desired_rows(rows)
-                                .desired_width(text_w)
-                                .hint_text("z = \\sin(x)\\cos(y)"),
+                        let output = egui::TextEdit::multiline(&mut e.source)
+                            .id(expr_field_id(e.id))
+                            .font(egui::TextStyle::Monospace)
+                            .desired_rows(rows)
+                            .desired_width(text_w)
+                            .hint_text("z = \\sin(x)\\cos(y)")
+                            .show(ui);
+                        let resp = &output.response;
+                        paint_brackets(
+                            ui,
+                            output.galley.as_ref(),
+                            output.galley_pos,
+                            output.text_clip_rect,
+                            output.cursor_range.map(|range| range.primary.index.0),
+                            &e.source,
                         );
                         if resp.changed() {
                             actions.scene_dirty = true;
@@ -1265,7 +1317,7 @@ fn axis_name(axis: u8) -> &'static str {
 }
 
 fn parameter_row(ui: &mut egui::Ui, state: &mut State, i: usize, actions: &mut UiActions) {
-    let key = PARAM_KEYS[i];
+    let key = state.param_label(i);
     ui.push_id(("param", i), |ui| {
         // Repair a degenerate saved/imported range before drawing the slider.
         state.param_meta[i].sanitize(&mut state.params[i]);
@@ -1312,7 +1364,7 @@ fn parameter_row(ui: &mut egui::Ui, state: &mut State, i: usize, actions: &mut U
                         .custom_formatter(|n, _| format_param_value(n)),
                 )
                 .on_hover_text("Exact value (accepts arbitrary decimals)");
-            ui.label(format!("{key}"));
+            ui.label(&key);
 
             if slider.changed() || slider.drag_started() || exact.changed() {
                 actions.params_dirty = true;

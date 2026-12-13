@@ -75,9 +75,78 @@ impl Default for SolverConfig {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfigError {
+    NonFinite(&'static str),
+    NonPositive(&'static str),
+    NegativeTolerance(&'static str),
+    InvertedStepRange,
+}
+
+impl std::fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NonFinite(field) => write!(f, "{field} is NaN or infinite"),
+            Self::NonPositive(field) => write!(f, "{field} must be positive"),
+            Self::NegativeTolerance(field) => write!(f, "{field} must be non-negative"),
+            Self::InvertedStepRange => write!(f, "min_dt must not exceed max_dt"),
+        }
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
 impl SolverConfig {
+    /// Reject configurations that would make an integrator panic or silently
+    /// misbehave.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        for (field, value) in [
+            ("dt", self.dt),
+            ("min_dt", self.min_dt),
+            ("max_dt", self.max_dt),
+            ("rtol", self.rtol),
+            ("atol", self.atol),
+        ] {
+            if !value.is_finite() {
+                return Err(ConfigError::NonFinite(field));
+            }
+        }
+        if self.dt <= 0.0 {
+            return Err(ConfigError::NonPositive("dt"));
+        }
+        if self.min_dt <= 0.0 {
+            return Err(ConfigError::NonPositive("min_dt"));
+        }
+        if self.max_dt <= 0.0 {
+            return Err(ConfigError::NonPositive("max_dt"));
+        }
+        if self.min_dt > self.max_dt {
+            return Err(ConfigError::InvertedStepRange);
+        }
+        if self.rtol < 0.0 {
+            return Err(ConfigError::NegativeTolerance("rtol"));
+        }
+        if self.atol <= 0.0 {
+            return Err(ConfigError::NonPositive("atol"));
+        }
+        Ok(())
+    }
+
+    /// Clamp the configured step to the configured range.
+    ///
+    /// Falls back to the raw step (or a safe default) for invalid ranges so a
+    /// corrupted scene cannot panic before `validate` reports the problem.
     pub fn clamped_dt(&self) -> f64 {
-        self.dt.clamp(self.min_dt, self.max_dt)
+        let dt = if self.dt.is_finite() { self.dt } else { 0.01 };
+        if self.min_dt.is_finite()
+            && self.max_dt.is_finite()
+            && self.min_dt > 0.0
+            && self.max_dt >= self.min_dt
+        {
+            dt.clamp(self.min_dt, self.max_dt)
+        } else {
+            dt.max(0.0)
+        }
     }
 }
 
@@ -142,6 +211,10 @@ pub enum StepError {
     LinearSolve(LinearSolveError),
     /// The derivative or the trial state produced NaN/infinity.
     NonFinite { h: f64 },
+    /// The solver configuration is invalid.
+    InvalidConfig(ConfigError),
+    /// A projection solve hit its iteration cap without meeting tolerance.
+    ProjectionDidNotConverge { sweeps: u32, residual: f64 },
 }
 
 impl std::fmt::Display for StepError {
@@ -160,6 +233,11 @@ impl std::fmt::Display for StepError {
             ),
             Self::LinearSolve(err) => write!(f, "linear solve failed: {err}"),
             Self::NonFinite { h } => write!(f, "step produced a non-finite state (h={h:e})"),
+            Self::InvalidConfig(err) => write!(f, "invalid solver configuration: {err}"),
+            Self::ProjectionDidNotConverge { sweeps, residual } => write!(
+                f,
+                "projection did not converge after {sweeps} sweeps (residual {residual:e})"
+            ),
         }
     }
 }
@@ -169,6 +247,12 @@ impl std::error::Error for StepError {}
 impl From<LinearSolveError> for StepError {
     fn from(err: LinearSolveError) -> Self {
         Self::LinearSolve(err)
+    }
+}
+
+impl From<ConfigError> for StepError {
+    fn from(err: ConfigError) -> Self {
+        Self::InvalidConfig(err)
     }
 }
 
@@ -184,30 +268,30 @@ pub fn step<M: Model + ?Sized>(
     cfg: &SolverConfig,
     state: &mut SolverState,
 ) -> Result<StepReport, StepError> {
+    cfg.validate()?;
+    let h = cfg.clamped_dt();
+    if !y.iter().all(|v| v.is_finite()) {
+        return Err(StepError::NonFinite { h });
+    }
     match cfg.kind {
         SolverKind::Euler => {
-            let h = cfg.clamped_dt();
-            euler(model, t, y, params, h);
+            euler(model, t, y, params, h)?;
             Ok(accept_fixed(h, state))
         }
         SolverKind::Rk4 => {
-            let h = cfg.clamped_dt();
-            rk4(model, t, y, params, h);
+            rk4(model, t, y, params, h)?;
             Ok(accept_fixed(h, state))
         }
         SolverKind::Rk45 => rk45_adaptive(model, t, y, params, cfg, state),
         SolverKind::VelocityVerlet | SolverKind::Leapfrog => {
-            let h = cfg.clamped_dt();
-            velocity_verlet(model, t, y, params, h);
+            velocity_verlet(model, t, y, params, h)?;
             Ok(accept_fixed(h, state))
         }
         SolverKind::SymplecticEuler => {
-            let h = cfg.clamped_dt();
-            symplectic_euler(model, t, y, params, h);
+            symplectic_euler(model, t, y, params, h)?;
             Ok(accept_fixed(h, state))
         }
         SolverKind::ImplicitEuler => {
-            let h = cfg.clamped_dt();
             let (iterations, residual) = implicit_step(model, t, y, params, h, false)?;
             let mut report = accept_fixed(h, state);
             report.iterations = Some(iterations);
@@ -215,7 +299,6 @@ pub fn step<M: Model + ?Sized>(
             Ok(report)
         }
         SolverKind::ImplicitMidpoint => {
-            let h = cfg.clamped_dt();
             let (iterations, residual) = implicit_step(model, t, y, params, h, true)?;
             let mut report = accept_fixed(h, state);
             report.iterations = Some(iterations);
@@ -225,54 +308,110 @@ pub fn step<M: Model + ?Sized>(
     }
 }
 
+fn checked_derivative<M: Model + ?Sized>(
+    model: &M,
+    t: f64,
+    y: &[f64],
+    p: &Params,
+    out: &mut [f64],
+    h: f64,
+) -> Result<(), StepError> {
+    model.derivative(t, y, p, out);
+    if out.iter().all(|v| v.is_finite()) {
+        Ok(())
+    } else {
+        Err(StepError::NonFinite { h })
+    }
+}
+
+fn checked_state(y: &[f64], h: f64) -> Result<(), StepError> {
+    if y.iter().all(|v| v.is_finite()) {
+        Ok(())
+    } else {
+        Err(StepError::NonFinite { h })
+    }
+}
+
+/// Maximum absolute value, rejecting NaN/infinity instead of letting
+/// `f64::max` mask a non-finite residual.
+fn finite_max_abs(values: &[f64]) -> Option<f64> {
+    let mut max = 0.0_f64;
+    for &value in values {
+        if !value.is_finite() {
+            return None;
+        }
+        max = max.max(value.abs());
+    }
+    Some(max)
+}
+
 fn accept_fixed(h: f64, state: &mut SolverState) -> StepReport {
     state.h_next = Some(h);
     state.accepted += 1;
     StepReport::fixed(h)
 }
 
-fn velocity_verlet<M: Model + ?Sized>(model: &M, t: f64, y: &mut [f64], p: &Params, h: f64) {
+fn velocity_verlet<M: Model + ?Sized>(
+    model: &M,
+    t: f64,
+    y: &mut [f64],
+    p: &Params,
+    h: f64,
+) -> Result<(), StepError> {
     let Some(nq) = model.second_order() else {
-        rk4(model, t, y, p, h);
-        return;
+        return rk4(model, t, y, p, h);
     };
     let n = y.len();
     if n != 2 * nq {
-        rk4(model, t, y, p, h);
-        return;
+        return rk4(model, t, y, p, h);
     }
+    let mut out = y.to_vec();
     let mut dy = vec![0.0; n];
-    model.derivative(t, y, p, &mut dy);
+    checked_derivative(model, t, &out, p, &mut dy, h)?;
     for i in 0..nq {
-        y[nq + i] += 0.5 * h * dy[nq + i];
+        out[nq + i] += 0.5 * h * dy[nq + i];
     }
+    checked_state(&out, h)?;
     for i in 0..nq {
-        y[i] += h * y[nq + i];
+        out[i] += h * out[nq + i];
     }
-    model.derivative(t + h, y, p, &mut dy);
+    checked_state(&out, h)?;
+    checked_derivative(model, t + h, &out, p, &mut dy, h)?;
     for i in 0..nq {
-        y[nq + i] += 0.5 * h * dy[nq + i];
+        out[nq + i] += 0.5 * h * dy[nq + i];
     }
+    checked_state(&out, h)?;
+    y.copy_from_slice(&out);
+    Ok(())
 }
 
-fn symplectic_euler<M: Model + ?Sized>(model: &M, t: f64, y: &mut [f64], p: &Params, h: f64) {
+fn symplectic_euler<M: Model + ?Sized>(
+    model: &M,
+    t: f64,
+    y: &mut [f64],
+    p: &Params,
+    h: f64,
+) -> Result<(), StepError> {
     let Some(nq) = model.second_order() else {
-        euler(model, t, y, p, h);
-        return;
+        return euler(model, t, y, p, h);
     };
     let n = y.len();
     if n != 2 * nq {
-        euler(model, t, y, p, h);
-        return;
+        return euler(model, t, y, p, h);
     }
+    let mut out = y.to_vec();
     let mut dy = vec![0.0; n];
-    model.derivative(t, y, p, &mut dy);
+    checked_derivative(model, t, &out, p, &mut dy, h)?;
     for i in 0..nq {
-        y[nq + i] += h * dy[nq + i];
+        out[nq + i] += h * dy[nq + i];
     }
+    checked_state(&out, h)?;
     for i in 0..nq {
-        y[i] += h * y[nq + i];
+        out[i] += h * out[nq + i];
     }
+    checked_state(&out, h)?;
+    y.copy_from_slice(&out);
+    Ok(())
 }
 
 fn implicit_step<M: Model + ?Sized>(
@@ -287,12 +426,12 @@ fn implicit_step<M: Model + ?Sized>(
     if n == 0 {
         return Ok((0, 0.0));
     }
+    checked_state(y, h)?;
     let mut z = y.to_vec();
     let mut f = vec![0.0; n];
     let mut f2 = vec![0.0; n];
     let mut base = vec![0.0; n];
     let mut jac = vec![vec![0.0; n]; n];
-    let eps = 1e-7;
     let y_scale = y.iter().fold(1.0_f64, |m, v| m.max(v.abs()));
     let tolerance = 1e-10 * y_scale;
 
@@ -304,29 +443,35 @@ fn implicit_step<M: Model + ?Sized>(
             for i in 0..n {
                 base[i] = 0.5 * (y[i] + z[i]);
             }
-            model.derivative(t + 0.5 * h, &base, p, &mut f);
+            checked_state(&base, h)?;
+            checked_derivative(model, t + 0.5 * h, &base, p, &mut f, h)?;
         } else {
-            model.derivative(t + h, &z, p, &mut f);
+            checked_derivative(model, t + h, &z, p, &mut f, h)?;
         }
         let mut residual = vec![0.0; n];
         for i in 0..n {
             residual[i] = z[i] - y[i] - h * f[i];
         }
-        err = residual.iter().fold(0.0_f64, |a, b| a.max(b.abs()));
+        // `f64::max` ignores NaN; check finiteness explicitly before the norm.
+        let Some(current) = finite_max_abs(&residual) else {
+            return Err(StepError::NonFinite { h });
+        };
+        err = current;
         if err <= tolerance {
             y.copy_from_slice(&z);
             return Ok((iterations, err));
         }
         for j in 0..n {
             let old = z[j];
+            let eps = f64::EPSILON.sqrt() * old.abs().max(1.0);
             z[j] = old + eps;
             if midpoint {
                 for i in 0..n {
                     base[i] = 0.5 * (y[i] + z[i]);
                 }
-                model.derivative(t + 0.5 * h, &base, p, &mut f2);
+                checked_derivative(model, t + 0.5 * h, &base, p, &mut f2, h)?;
             } else {
-                model.derivative(t + h, &z, p, &mut f2);
+                checked_derivative(model, t + h, &z, p, &mut f2, h)?;
             }
             z[j] = old;
             let scale = if midpoint { 0.5 } else { 1.0 };
@@ -334,13 +479,14 @@ fn implicit_step<M: Model + ?Sized>(
                 jac[i][j] = if i == j { 1.0 } else { 0.0 } - h * scale * (f2[i] - f[i]) / eps;
             }
         }
+        if !jac.iter().flatten().all(|v| v.is_finite()) {
+            return Err(StepError::NonFinite { h });
+        }
         let delta = num::solve_linear(jac.clone(), residual.iter().map(|v| -v).collect())?;
         for i in 0..n {
             z[i] += delta[i];
         }
-        if !z.iter().all(|v| v.is_finite()) {
-            return Err(StepError::NonFinite { h });
-        }
+        checked_state(&z, h)?;
     }
 
     // Never hand back an unconverged iterate as if it were a solution.
@@ -350,15 +496,31 @@ fn implicit_step<M: Model + ?Sized>(
     })
 }
 
-fn euler<M: Model + ?Sized>(model: &M, t: f64, y: &mut [f64], p: &Params, h: f64) {
+fn euler<M: Model + ?Sized>(
+    model: &M,
+    t: f64,
+    y: &mut [f64],
+    p: &Params,
+    h: f64,
+) -> Result<(), StepError> {
     let mut dy = vec![0.0; y.len()];
-    model.derivative(t, y, p, &mut dy);
-    for (yi, di) in y.iter_mut().zip(dy) {
+    checked_derivative(model, t, y, p, &mut dy, h)?;
+    let mut out = y.to_vec();
+    for (yi, di) in out.iter_mut().zip(dy) {
         *yi += h * di;
     }
+    checked_state(&out, h)?;
+    y.copy_from_slice(&out);
+    Ok(())
 }
 
-fn rk4<M: Model + ?Sized>(model: &M, t: f64, y: &mut [f64], p: &Params, h: f64) {
+fn rk4<M: Model + ?Sized>(
+    model: &M,
+    t: f64,
+    y: &mut [f64],
+    p: &Params,
+    h: f64,
+) -> Result<(), StepError> {
     let n = y.len();
     let mut k1 = vec![0.0; n];
     let mut k2 = vec![0.0; n];
@@ -366,22 +528,29 @@ fn rk4<M: Model + ?Sized>(model: &M, t: f64, y: &mut [f64], p: &Params, h: f64) 
     let mut k4 = vec![0.0; n];
     let mut tmp = vec![0.0; n];
 
-    model.derivative(t, y, p, &mut k1);
+    checked_derivative(model, t, y, p, &mut k1, h)?;
     for i in 0..n {
         tmp[i] = y[i] + 0.5 * h * k1[i];
     }
-    model.derivative(t + 0.5 * h, &tmp, p, &mut k2);
+    checked_state(&tmp, h)?;
+    checked_derivative(model, t + 0.5 * h, &tmp, p, &mut k2, h)?;
     for i in 0..n {
         tmp[i] = y[i] + 0.5 * h * k2[i];
     }
-    model.derivative(t + 0.5 * h, &tmp, p, &mut k3);
+    checked_state(&tmp, h)?;
+    checked_derivative(model, t + 0.5 * h, &tmp, p, &mut k3, h)?;
     for i in 0..n {
         tmp[i] = y[i] + h * k3[i];
     }
-    model.derivative(t + h, &tmp, p, &mut k4);
+    checked_state(&tmp, h)?;
+    checked_derivative(model, t + h, &tmp, p, &mut k4, h)?;
+    let mut out = y.to_vec();
     for i in 0..n {
-        y[i] += h / 6.0 * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i]);
+        out[i] += h / 6.0 * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i]);
     }
+    checked_state(&out, h)?;
+    y.copy_from_slice(&out);
+    Ok(())
 }
 
 /// Dormand-Prince 5(4) adaptive step.
@@ -408,26 +577,35 @@ fn rk45_adaptive<M: Model + ?Sized>(
 
     loop {
         model.derivative(t, y, p, &mut k[0]);
+        checked_state(&k[0], h)?;
         for i in 0..n {
             trial[i] = y[i] + h * (1.0 / 5.0) * k[0][i];
         }
+        checked_state(&trial, h)?;
         model.derivative(t + h / 5.0, &trial, p, &mut k[1]);
+        checked_state(&k[1], h)?;
         for i in 0..n {
             trial[i] = y[i] + h * (3.0 / 40.0 * k[0][i] + 9.0 / 40.0 * k[1][i]);
         }
+        checked_state(&trial, h)?;
         model.derivative(t + 3.0 * h / 10.0, &trial, p, &mut k[2]);
+        checked_state(&k[2], h)?;
         for i in 0..n {
             trial[i] = y[i]
                 + h * (44.0 / 45.0 * k[0][i] - 56.0 / 15.0 * k[1][i] + 32.0 / 9.0 * k[2][i]);
         }
+        checked_state(&trial, h)?;
         model.derivative(t + 4.0 * h / 5.0, &trial, p, &mut k[3]);
+        checked_state(&k[3], h)?;
         for i in 0..n {
             trial[i] = y[i]
                 + h * (19372.0 / 6561.0 * k[0][i] - 25360.0 / 2187.0 * k[1][i]
                     + 64448.0 / 6561.0 * k[2][i]
                     - 212.0 / 729.0 * k[3][i]);
         }
+        checked_state(&trial, h)?;
         model.derivative(t + 8.0 * h / 9.0, &trial, p, &mut k[4]);
+        checked_state(&k[4], h)?;
         for i in 0..n {
             trial[i] = y[i]
                 + h * (9017.0 / 3168.0 * k[0][i] - 355.0 / 33.0 * k[1][i]
@@ -435,7 +613,9 @@ fn rk45_adaptive<M: Model + ?Sized>(
                     + 49.0 / 176.0 * k[3][i]
                     - 5103.0 / 18656.0 * k[4][i]);
         }
+        checked_state(&trial, h)?;
         model.derivative(t + h, &trial, p, &mut k[5]);
+        checked_state(&k[5], h)?;
         for i in 0..n {
             y5[i] = y[i]
                 + h * (35.0 / 384.0 * k[0][i] + 500.0 / 1113.0 * k[2][i]
@@ -443,7 +623,9 @@ fn rk45_adaptive<M: Model + ?Sized>(
                     - 2187.0 / 6784.0 * k[4][i]
                     + 11.0 / 84.0 * k[5][i]);
         }
+        checked_state(&y5, h)?;
         model.derivative(t + h, &y5, p, &mut k[6]);
+        checked_state(&k[6], h)?;
         for i in 0..n {
             y4[i] = y[i]
                 + h * (5179.0 / 57600.0 * k[0][i] + 7571.0 / 16695.0 * k[2][i]
@@ -452,18 +634,24 @@ fn rk45_adaptive<M: Model + ?Sized>(
                     + 187.0 / 2100.0 * k[5][i]
                     + 1.0 / 40.0 * k[6][i]);
         }
-
-        if !y5.iter().all(|v| v.is_finite()) {
-            return Err(StepError::NonFinite { h });
-        }
+        checked_state(&y4, h)?;
 
         // Independent absolute and relative tolerances, evaluated at both the
         // old and new state so a large jump is not hidden by the old value.
         let mut err = 0.0_f64;
         for i in 0..n {
             let scale = cfg.atol + cfg.rtol * y[i].abs().max(y5[i].abs());
+            if !scale.is_finite() || scale <= 0.0 {
+                return Err(StepError::NonFinite { h });
+            }
             let e = (y5[i] - y4[i]).abs() / scale.max(f64::MIN_POSITIVE);
+            if !e.is_finite() {
+                return Err(StepError::NonFinite { h });
+            }
             err = err.max(e);
+        }
+        if !err.is_finite() {
+            return Err(StepError::NonFinite { h });
         }
 
         if err <= 1.0 {
@@ -699,5 +887,197 @@ mod tests {
             other => panic!("expected an explicit implicit-solver failure, got {other:?}"),
         }
         assert_eq!(y, before, "a failed implicit step must not modify the state");
+    }
+
+    struct NonFiniteDerivative;
+    impl Model for NonFiniteDerivative {
+        fn info(&self) -> ModelInfo {
+            ModelInfo {
+                id: "test.nonfinite",
+                name: "Non-finite derivative",
+                category: "test",
+                description: "",
+                state_names: &["x", "v"],
+                params: &[],
+            }
+        }
+        fn initial(&self, _p: &Params) -> Vec<f64> {
+            vec![1.0, 0.0]
+        }
+        fn derivative(&self, _t: f64, _y: &[f64], _p: &Params, dy: &mut [f64]) {
+            dy.fill(f64::NAN);
+        }
+        fn second_order(&self) -> Option<usize> {
+            Some(1)
+        }
+    }
+
+    struct InfiniteDerivative;
+    impl Model for InfiniteDerivative {
+        fn info(&self) -> ModelInfo {
+            ModelInfo {
+                id: "test.infinite",
+                name: "Infinite derivative",
+                category: "test",
+                description: "",
+                state_names: &["x"],
+                params: &[],
+            }
+        }
+        fn initial(&self, _p: &Params) -> Vec<f64> {
+            vec![1.0]
+        }
+        fn derivative(&self, _t: f64, _y: &[f64], _p: &Params, dy: &mut [f64]) {
+            dy[0] = f64::INFINITY;
+        }
+    }
+
+    struct NanOnCall {
+        calls: std::sync::atomic::AtomicUsize,
+        at: usize,
+    }
+    impl Model for NanOnCall {
+        fn info(&self) -> ModelInfo {
+            ModelInfo {
+                id: "test.nan_call",
+                name: "NaN on call",
+                category: "test",
+                description: "",
+                state_names: &["x"],
+                params: &[],
+            }
+        }
+        fn initial(&self, _p: &Params) -> Vec<f64> {
+            vec![1.0]
+        }
+        fn derivative(&self, _t: f64, y: &[f64], _p: &Params, dy: &mut [f64]) {
+            let call = self
+                .calls
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                + 1;
+            dy[0] = if call == self.at { f64::NAN } else { -y[0] };
+        }
+    }
+
+    #[test]
+    fn fixed_step_integrators_reject_non_finite_derivatives() {
+        for kind in [
+            SolverKind::Euler,
+            SolverKind::Rk4,
+            SolverKind::VelocityVerlet,
+            SolverKind::SymplecticEuler,
+        ] {
+            let model = NonFiniteDerivative;
+            let p = Params::new();
+            let cfg = SolverConfig {
+                kind,
+                dt: 0.01,
+                ..Default::default()
+            };
+            let mut y = model.initial(&p);
+            let before = y.clone();
+            let mut state = SolverState::default();
+            let err = step(&model, 0.0, &mut y, &p, &cfg, &mut state).unwrap_err();
+            assert!(
+                matches!(err, StepError::NonFinite { .. }),
+                "{kind:?}: {err}"
+            );
+            assert_eq!(y, before, "{kind:?} committed an invalid state");
+        }
+    }
+
+    #[test]
+    fn implicit_step_rejects_non_finite_residual() {
+        let model = NonFiniteDerivative;
+        let p = Params::new();
+        let cfg = SolverConfig {
+            kind: SolverKind::ImplicitEuler,
+            dt: 0.01,
+            ..Default::default()
+        };
+        let mut y = model.initial(&p);
+        let before = y.clone();
+        let mut state = SolverState::default();
+        let err = step(&model, 0.0, &mut y, &p, &cfg, &mut state).unwrap_err();
+        assert!(matches!(err, StepError::NonFinite { .. }), "{err}");
+        assert_eq!(y, before);
+    }
+
+    #[test]
+    fn rk45_rejects_infinite_derivative() {
+        let model = InfiniteDerivative;
+        let p = Params::new();
+        let cfg = SolverConfig {
+            kind: SolverKind::Rk45,
+            dt: 0.01,
+            ..Default::default()
+        };
+        let mut y = model.initial(&p);
+        let before = y.clone();
+        let mut state = SolverState::default();
+        let err = step(&model, 0.0, &mut y, &p, &cfg, &mut state).unwrap_err();
+        assert!(matches!(err, StepError::NonFinite { .. }), "{err}");
+        assert_eq!(y, before);
+    }
+
+    #[test]
+    fn rk45_rejects_nan_in_seventh_derivative() {
+        let model = NanOnCall {
+            calls: std::sync::atomic::AtomicUsize::new(0),
+            at: 7,
+        };
+        let p = Params::new();
+        let cfg = SolverConfig {
+            kind: SolverKind::Rk45,
+            dt: 0.01,
+            ..Default::default()
+        };
+        let mut y = model.initial(&p);
+        let before = y.clone();
+        let mut state = SolverState::default();
+        let err = step(&model, 0.0, &mut y, &p, &cfg, &mut state).unwrap_err();
+        assert!(matches!(err, StepError::NonFinite { .. }), "{err}");
+        assert_eq!(y, before);
+    }
+
+    #[test]
+    fn rejects_invalid_solver_configuration() {
+        assert!(SolverConfig::default().validate().is_ok());
+
+        let mut cfg = SolverConfig::default();
+        cfg.min_dt = 1.0;
+        cfg.max_dt = 0.1;
+        assert_eq!(cfg.validate(), Err(ConfigError::InvertedStepRange));
+        assert!(cfg.clamped_dt().is_finite());
+
+        let mut cfg = SolverConfig::default();
+        cfg.dt = 0.0;
+        assert_eq!(cfg.validate(), Err(ConfigError::NonPositive("dt")));
+
+        let mut cfg = SolverConfig::default();
+        cfg.atol = 0.0;
+        assert_eq!(cfg.validate(), Err(ConfigError::NonPositive("atol")));
+
+        let mut cfg = SolverConfig::default();
+        cfg.rtol = -1.0;
+        assert_eq!(cfg.validate(), Err(ConfigError::NegativeTolerance("rtol")));
+
+        let mut cfg = SolverConfig::default();
+        cfg.dt = f64::NAN;
+        assert_eq!(cfg.validate(), Err(ConfigError::NonFinite("dt")));
+
+        let model = Harmonic;
+        let p = Params::new();
+        let mut y = model.initial(&p);
+        let before = y.clone();
+        let invalid = SolverConfig {
+            min_dt: 1.0,
+            max_dt: 0.1,
+            ..Default::default()
+        };
+        let mut state = SolverState::default();
+        let err = step(&model, 0.0, &mut y, &p, &invalid, &mut state).unwrap_err();
+        assert!(matches!(err, StepError::InvalidConfig(_)), "{err}");
+        assert_eq!(y, before);
     }
 }

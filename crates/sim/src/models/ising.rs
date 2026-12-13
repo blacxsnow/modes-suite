@@ -84,9 +84,15 @@ impl Model for Ising2D {
         _t: f64,
         y: &mut [f64],
         p: &Params,
-        _cfg: &SolverConfig,
+        cfg: &SolverConfig,
         _state: &mut SolverState,
     ) -> Result<StepReport, StepError> {
+        cfg.validate()?;
+        if !y.iter().all(|v| v.is_finite()) {
+            return Err(StepError::NonFinite {
+                h: cfg.clamped_dt(),
+            });
+        }
         let temp = p.get_or("temperature", 2.2).max(1e-6);
         let j_couple = p.get_or("J", 1.0);
         let field = p.get_or("field", 0.0);
@@ -107,7 +113,11 @@ impl Model for Ising2D {
                 y[k] = -s;
             }
         }
-        Ok(StepReport::fixed(0.05))
+        let h = cfg.clamped_dt().min(0.05);
+        if !y.iter().all(|v| v.is_finite()) {
+            return Err(StepError::NonFinite { h });
+        }
+        Ok(StepReport::fixed(h))
     }
 
     fn observables(&self, _t: f64, y: &[f64], p: &Params) -> Observables {
