@@ -221,9 +221,24 @@ impl NBodyGpu {
         if self.pending.is_some() {
             return Err("previous GPU readback is still pending".into());
         }
+        if !dt.is_finite() || dt <= 0.0 {
+            return Err("GPU timestep must be finite and positive".into());
+        }
+        if !g.is_finite() {
+            return Err("GPU gravity must be finite".into());
+        }
+        if !soft.is_finite() || soft < 0.0 {
+            return Err("GPU softening must be finite and non-negative".into());
+        }
+        if steps == 0 {
+            return Err("GPU step batch must be non-empty".into());
+        }
         let need = self.n * 4;
         if state.len() < need {
             return Err(format!("state has {} values, need {need}", state.len()));
+        }
+        if !state[..need].iter().all(|v| v.is_finite()) {
+            return Err("GPU state contains NaN or infinity".into());
         }
         let u = Uniform {
             n: self.n as u32,
@@ -417,6 +432,25 @@ mod tests {
         for (a, b) in out.iter().zip(cpu.iter()) {
             assert!((a - b).abs() < 1e-5, "async gpu={a} cpu={b}");
         }
+        assert!(!gpu.has_pending_readback());
+    }
+
+    #[test]
+    fn gpu_submit_rejects_invalid_parameters() {
+        let Some((device, queue)) = device() else {
+            eprintln!("no hardware Vulkan adapter; skipping GPU test");
+            return;
+        };
+        let mut gpu = NBodyGpu::new(&device, &queue, 4);
+        let state = vec![0.0_f32; 16];
+        assert!(gpu.submit(&state, 0.0, 1.0, 0.01, 1).is_err());
+        assert!(gpu.submit(&state, f32::NAN, 1.0, 0.01, 1).is_err());
+        assert!(gpu.submit(&state, 0.01, f32::NAN, 0.01, 1).is_err());
+        assert!(gpu.submit(&state, 0.01, 1.0, -1.0, 1).is_err());
+        assert!(gpu.submit(&state, 0.01, 1.0, 0.01, 0).is_err());
+        let mut bad = state.clone();
+        bad[0] = f32::NAN;
+        assert!(gpu.submit(&bad, 0.01, 1.0, 0.01, 1).is_err());
         assert!(!gpu.has_pending_readback());
     }
 

@@ -350,6 +350,11 @@ impl Simulation {
     /// accumulator uses this to cap adaptive steps to the remaining budget.
     fn step_once_with(&mut self, cfg: &sim::SolverConfig) -> f64 {
         let started = std::time::Instant::now();
+        if let Err(err) = cfg.validate() {
+            self.status = format!("Solver: {err}");
+            self.running = false;
+            return 0.0;
+        }
         let h = if self.gpu_active() {
             if let Err(err) = self.collect_gpu_readback(true) {
                 self.status = format!("GPU: {err}");
@@ -426,6 +431,11 @@ impl Simulation {
     /// or slower than real time.
     pub fn advance(&mut self, real_dt: f64) {
         if !self.running {
+            return;
+        }
+        if let Err(err) = self.spec.solver.validate() {
+            self.status = format!("Solver: {err}");
+            self.running = false;
             return;
         }
         let dt = self.spec.solver.clamped_dt();
@@ -2327,6 +2337,21 @@ mod tests {
             dy[0] = y[1];
             dy[1] = -y[0];
         }
+    }
+
+    #[test]
+    fn invalid_config_pauses_wall_clock_advance() {
+        let mut sim = Simulation::default();
+        sim.spec.solver.min_dt = 1.0;
+        sim.spec.solver.max_dt = 0.1;
+        sim.running = true;
+        sim.advance(1.0 / 60.0);
+        assert!(!sim.running);
+        assert!(
+            sim.status.contains("invalid") || sim.status.contains("min_dt"),
+            "{}",
+            sim.status
+        );
     }
 
     #[test]

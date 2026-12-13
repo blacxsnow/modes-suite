@@ -38,11 +38,19 @@
   errors, non-finite values, early stops and the step limit as invalid results;
   failed evaluations are counted and reported instead of entering the result
   as plausible numbers.
-- The fluid projection reports a convergence failure when its sweep cap is
-  reached, uses a consistent staggered face/cell discretization, and tests
-  arbitrary asymmetric fields.
-- FEM Poisson results are cached by mesh/source, sparse CSR matrices validate
-  their storage, and the GPU N-body backend supports asynchronous readback.
+- The fluid solver now uses a consistent staggered MAC layout for
+  initialization, advection, diffusion, projection and no-slip ghosts. The
+  post-projection wall clamp that reintroduced boundary divergence is gone;
+  full-step tests assert the maximum divergence over every cell. Projection
+  reports non-convergence instead of accepting a capped solve.
+- Solver configurations are validated before CPU or GPU work, and the GPU
+  N-body path rejects invalid timesteps, parameters and states. GPU readback is
+  asynchronous with a blocking compatibility wrapper.
+- CSR conjugate gradients reject nonsymmetric matrices before iteration;
+  symmetry is checked structurally while SPD remains a documented caller
+  precondition.
+- FEM Poisson results are cached by mesh/source and expose solver failure via
+  `converged`.
 
 - The GPU N-body kernel batches all substeps into one submission and drops the
   unused uniform field.

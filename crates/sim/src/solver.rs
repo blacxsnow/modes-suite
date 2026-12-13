@@ -137,7 +137,11 @@ impl SolverConfig {
     /// Falls back to the raw step (or a safe default) for invalid ranges so a
     /// corrupted scene cannot panic before `validate` reports the problem.
     pub fn clamped_dt(&self) -> f64 {
-        let dt = if self.dt.is_finite() { self.dt } else { 0.01 };
+        let dt = if self.dt.is_finite() && self.dt > 0.0 {
+            self.dt
+        } else {
+            0.01
+        };
         if self.min_dt.is_finite()
             && self.max_dt.is_finite()
             && self.min_dt > 0.0
@@ -145,7 +149,7 @@ impl SolverConfig {
         {
             dt.clamp(self.min_dt, self.max_dt)
         } else {
-            dt.max(0.0)
+            dt
         }
     }
 }
@@ -1048,7 +1052,7 @@ mod tests {
         cfg.min_dt = 1.0;
         cfg.max_dt = 0.1;
         assert_eq!(cfg.validate(), Err(ConfigError::InvertedStepRange));
-        assert!(cfg.clamped_dt().is_finite());
+        assert!(cfg.clamped_dt() > 0.0);
 
         let mut cfg = SolverConfig::default();
         cfg.dt = 0.0;

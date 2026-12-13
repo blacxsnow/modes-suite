@@ -126,6 +126,38 @@ impl CsrMatrix {
         Ok(())
     }
 
+    /// Value of `A[row, column]`, or zero when absent.
+    fn entry(&self, row: usize, column: usize) -> f64 {
+        let start = self.row_ptr[row];
+        let end = self.row_ptr[row + 1];
+        match self.col_idx[start..end].binary_search(&column) {
+            Ok(offset) => self.values[start + offset],
+            Err(_) => 0.0,
+        }
+    }
+
+    /// Return the first pair that violates symmetry, if any.
+    ///
+    /// Uses a relative tolerance based on the largest stored magnitude.
+    pub fn symmetry_error(&self) -> Option<(usize, usize, f64)> {
+        let scale = self
+            .values
+            .iter()
+            .fold(0.0_f64, |max, value| max.max(value.abs()))
+            .max(1.0);
+        let tolerance = 1e-12 * scale;
+        for row in 0..self.rows {
+            for k in self.row_ptr[row]..self.row_ptr[row + 1] {
+                let column = self.col_idx[k];
+                let difference = (self.values[k] - self.entry(column, row)).abs();
+                if difference > tolerance {
+                    return Some((row, column, difference));
+                }
+            }
+        }
+        None
+    }
+
     pub fn nnz(&self) -> usize {
         self.values.len()
     }
@@ -171,6 +203,11 @@ pub enum CgError {
     InvalidMatrix {
         reason: &'static str,
     },
+    NotSymmetric {
+        row: usize,
+        column: usize,
+        difference: f64,
+    },
     NotPositiveDefinite {
         pivot: f64,
     },
@@ -196,6 +233,14 @@ impl std::fmt::Display for CgError {
             ),
             Self::NonFinite => write!(f, "CG encountered NaN or infinity"),
             Self::InvalidMatrix { reason } => write!(f, "invalid CSR matrix: {reason}"),
+            Self::NotSymmetric {
+                row,
+                column,
+                difference,
+            } => write!(
+                f,
+                "matrix is not symmetric at ({row}, {column}); difference {difference:e}"
+            ),
             Self::NotPositiveDefinite { pivot } => {
                 write!(f, "CG matrix is not positive definite (pivot {pivot:e})")
             }
@@ -233,6 +278,10 @@ fn norm2(a: &[f64]) -> f64 {
 /// Solve `A x = b` for symmetric positive-definite `A` with Jacobi-preconditioned
 /// conjugate gradients.
 ///
+/// Symmetry is validated before iteration. Positive definiteness is a caller
+/// precondition: the iteration detects non-positive curvature it encounters
+/// (`NotPositiveDefinite`) but cannot prove the whole matrix is SPD.
+///
 /// `tolerance` is relative to `||b||`; `max_iterations` bounds the work and a
 /// failure to converge is returned explicitly rather than exposing an
 /// approximate vector as a solution.
@@ -250,6 +299,13 @@ pub fn conjugate_gradient(
         });
     }
     a.validate()?;
+    if let Some((row, column, difference)) = a.symmetry_error() {
+        return Err(CgError::NotSymmetric {
+            row,
+            column,
+            difference,
+        });
+    }
     if !b.iter().all(|v| v.is_finite()) || !a.values.iter().all(|v| v.is_finite()) {
         return Err(CgError::NonFinite);
     }
@@ -429,13 +485,18 @@ mod tests {
     }
 
     #[test]
-    fn cg_does_not_claim_success_for_nonsymmetric_systems() {
-        let a = CsrMatrix::from_triplets(
-            2,
-            2,
-            &[(0, 0, 1.0), (0, 1, 2.0), (1, 0, 0.0), (1, 1, 1.0)],
-        );
-        let result = conjugate_gradient(&a, &[1.0, 1.0], 1e-10, 10);
-        assert!(result.is_err(), "CG accepted a nonsymmetric matrix");
+    fn cg_rejects_nonsymmetric_matrices_before_iteration() {
+        let a = CsrMatrix::from_triplets(2, 2, &[(0, 0, 2.0), (0, 1, 1.0), (1, 1, 2.0)]);
+        assert!(matches!(
+            conjugate_gradient(&a, &[1.0, 0.0], 1e-10, 10),
+            Err(CgError::NotSymmetric { .. })
+        ));
+
+        // Missing transpose entry.
+        let a = CsrMatrix::from_triplets(2, 2, &[(0, 0, 1.0), (0, 1, 2.0), (1, 1, 1.0)]);
+        assert!(matches!(
+            conjugate_gradient(&a, &[1.0, 1.0], 1e-10, 10),
+            Err(CgError::NotSymmetric { .. })
+        ));
     }
 }
